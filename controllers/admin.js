@@ -2,7 +2,7 @@
 const { v4: uuidv4 } = require("uuid");
 const jwt = require("jsonwebtoken");
 const xlsx = require("xlsx");
-const XLSX = require('xlsx');
+const XLSX = require("xlsx");
 const {
   Admin,
   Tlm,
@@ -503,15 +503,15 @@ const handleDoctorDataUnderAdmin = async (req, res) => {
                 quizCategories: doctor.QuizCategories || [],
                 mrReference: doctor.mrReference
                   ? {
-                    mrid: doctor.mrReference.id,
-                    mrName: doctor.mrReference.USERNAME,
-                    MRID: doctor.mrReference.MRID,
-                    mrEmail: doctor.mrReference.EMAIL,
-                    HQ: doctor.mrReference.HQ,
-                    REGION: doctor.mrReference.REGION,
-                    BUSINESSUNIT: doctor.mrReference.BUSINESSUNIT,
-                    DOJ: doctor.mrReference.DOJ,
-                  }
+                      mrid: doctor.mrReference.id,
+                      mrName: doctor.mrReference.USERNAME,
+                      MRID: doctor.mrReference.MRID,
+                      mrEmail: doctor.mrReference.EMAIL,
+                      HQ: doctor.mrReference.HQ,
+                      REGION: doctor.mrReference.REGION,
+                      BUSINESSUNIT: doctor.mrReference.BUSINESSUNIT,
+                      DOJ: doctor.mrReference.DOJ,
+                    }
                   : null,
               });
             }
@@ -639,10 +639,10 @@ const handleDetailReportAdminPanel = async (req, res) => {
               // MDOJ: mrs.DOJ ? moment(mrs.DOJ, "DD/MM/YYYY").format("DD-MM-YYYY") : "",
               MDOJ: mrs.DOJ
                 ? moment(
-                  mrs.DOJ,
-                  ["DD/MM/YYYY", "YYYY-MM-DD", moment.ISO_8601],
-                  true
-                ).isValid()
+                    mrs.DOJ,
+                    ["DD/MM/YYYY", "YYYY-MM-DD", moment.ISO_8601],
+                    true
+                  ).isValid()
                   ? moment(mrs.DOJ).format("DD-MM-YYYY")
                   : ""
                 : "",
@@ -943,6 +943,17 @@ const adminSideAnaylsisReport = async (req, res) => {
       });
     }
 
+    userReport.sort((a, b) => {
+      const dateTimeA = new Date(
+        `${a.DrPlayedDate}T${a.DrStartPlayTime || "00:00:00"}`
+      );
+      const dateTimeB = new Date(
+        `${b.DrPlayedDate}T${b.DrStartPlayTime || "00:00:00"}`
+      );
+
+      return dateTimeB - dateTimeA;
+    });
+
     res.status(201).json({ userReport, questionReport, categoryReport });
   } catch (err) {
     console.log(err);
@@ -1117,7 +1128,7 @@ const countDoctorsForAllMrsUnderAdmin = async (req, res) => {
       where: { AdminId: adminId },
       include: {
         model: Tlm,
-	      as: "Tlms",
+        as: "Tlms",
         include: {
           model: Slm,
           as: "slms",
@@ -1335,11 +1346,11 @@ function stripNested(obj, keysToRemove) {
 const getAllUsersUnderAdminFlat = async (req, res) => {
   const { adminId } = req.params;
   try {
-	  console.log(AdminTlm.rawAttributes);
+    console.log(AdminTlm.rawAttributes);
     // Find all Tlms for this AdminId via the AdminTlm join table
     const adminTlms = await AdminTlm.findAll({
       where: { adminId }, // adminId is the business key
-              attributes: ['adminId', 'tlmId'],
+      attributes: ["adminId", "tlmId"],
       include: [
         {
           model: Tlm,
@@ -1368,7 +1379,7 @@ const getAllUsersUnderAdminFlat = async (req, res) => {
       ],
     });
     // console.dir(adminTlms, { depth: 5 });
-//console.log('adminTlms:', JSON.stringify(adminTlms, null, 2));
+    //console.log('adminTlms:', JSON.stringify(adminTlms, null, 2));
     if (!adminTlms || adminTlms.length === 0) {
       return res.status(404).json({ message: "No users found for this Admin" });
     }
@@ -1395,9 +1406,9 @@ const getAllUsersUnderAdminFlat = async (req, res) => {
     }
     adminName = adminRec
       ? adminRec.Name ||
-      adminRec.AdminName ||
-      adminRec.adminName ||
-      adminRec.name
+        adminRec.AdminName ||
+        adminRec.adminName ||
+        adminRec.name
       : null;
     if (!adminName) {
       console.warn("Admin name not found for adminId:", adminIdForLookup);
@@ -1455,7 +1466,10 @@ const getUserById = async (req, res) => {
     return res.status(400).json({ message: "ID and user type are required" });
   }
   const normalizedType = usertype.trim().toLowerCase();
-  let Model, roleLabel, idField, include = [];
+  let Model,
+    roleLabel,
+    idField,
+    include = [];
 
   if (normalizedType === "tlm") {
     Model = Tlm;
@@ -1584,7 +1598,6 @@ const getUserById = async (req, res) => {
       //   parent = userInstance.flms[0];
       // }
 
-
       // Build hierarchy chain
       let hierarchy = {};
       if (normalizedType === "mr" && user.flms && user.flms.length > 0) {
@@ -1600,7 +1613,11 @@ const getUserById = async (req, res) => {
             }
           }
         }
-      } else if (normalizedType === "flm" && user.slms && user.slms.length > 0) {
+      } else if (
+        normalizedType === "flm" &&
+        user.slms &&
+        user.slms.length > 0
+      ) {
         const slm = user.slms[0];
         hierarchy.slm = slm;
         if (slm.tlm) {
@@ -1614,7 +1631,11 @@ const getUserById = async (req, res) => {
         if (user.tlm.Admins && user.tlm.Admins.length > 0) {
           hierarchy.tlm.admin = user.tlm.Admins[0];
         }
-      } else if (normalizedType === "tlm" && user.Admins && user.Admins.length > 0) {
+      } else if (
+        normalizedType === "tlm" &&
+        user.Admins &&
+        user.Admins.length > 0
+      ) {
         hierarchy.admin = user.Admins[0];
       }
       // Remove redundant slms array from flm in hierarchy if present
@@ -1650,7 +1671,7 @@ const updateUserById = async (req, res) => {
   // Models, join tables, and required fields
   const models = [
     {
-      name: "Tlm",  
+      name: "Tlm",
       model: Tlm,
       businessKey: "TLMEmpID",
       parentKey: "adminId",
@@ -1665,13 +1686,7 @@ const updateUserById = async (req, res) => {
       parentKey: "tlmId",
       joinModel: TlmSlm,
       joinFields: { parent: "tlmId", self: "slmId" },
-      requiredFields: [
-        "SLMEmpID",
-        "SLMName",
-        "HQ",
-        "REGION",
-        "ZONE",
-      ],
+      requiredFields: ["SLMEmpID", "SLMName", "HQ", "REGION", "ZONE"],
     },
     {
       name: "Flm",
@@ -1680,13 +1695,7 @@ const updateUserById = async (req, res) => {
       parentKey: "slmId",
       joinModel: SlmFlm,
       joinFields: { parent: "slmId", self: "flmId" },
-      requiredFields: [
-        "FLMEmpID",
-        "BDMName",
-        "HQ",
-        "REGION",
-        "ZONE",
-      ],
+      requiredFields: ["FLMEmpID", "BDMName", "HQ", "REGION", "ZONE"],
     },
     {
       name: "Mr",
@@ -1710,7 +1719,10 @@ const updateUserById = async (req, res) => {
       businessKey,
     } of models) {
       // Start a transaction for each attempt
-      console.log(`[updateUserById] Starting transaction for ${name} (${id}) at`, new Date().toISOString());
+      console.log(
+        `[updateUserById] Starting transaction for ${name} (${id}) at`,
+        new Date().toISOString()
+      );
       const t = await sequelize.transaction();
       try {
         const user = await model.findOne({
@@ -1728,34 +1740,35 @@ const updateUserById = async (req, res) => {
               updateData[field] === ""
           );
           if (missingFields.length > 0) {
-            return res
-              .status(400)
-              .json({
-                message: `Missing required fields: ${missingFields.join(", ")}`,
-              });
+            return res.status(400).json({
+              message: `Missing required fields: ${missingFields.join(", ")}`,
+            });
           }
         } else {
           await t.rollback();
-          console.log(`[updateUserById] Transaction rolled back for ${name} (${id}) at`, new Date().toISOString(), 'because user not found.');
+          console.log(
+            `[updateUserById] Transaction rolled back for ${name} (${id}) at`,
+            new Date().toISOString(),
+            "because user not found."
+          );
           continue;
         }
 
         // --- Extract old values BEFORE updating ---
         const nameFieldMap = {
-          Tlm: 'TLMName',
-          Slm: 'SLMName',
-          Flm: 'BDMName',
-          Mr: 'USERNAME',
+          Tlm: "TLMName",
+          Slm: "SLMName",
+          Flm: "BDMName",
+          Mr: "USERNAME",
         };
         const empidFieldMap = {
-          Tlm: 'TLMEmpID',
-          Slm: 'SLMEmpID',
-          Flm: 'FLMEmpID',
-          Mr: 'MRID',
+          Tlm: "TLMEmpID",
+          Slm: "SLMEmpID",
+          Flm: "FLMEmpID",
+          Mr: "MRID",
         };
 
         const updatedFields = [];
-
 
         const nameField = nameFieldMap[name];
         const empidField = empidFieldMap[name];
@@ -1764,10 +1777,14 @@ const updateUserById = async (req, res) => {
         const oldUser = user.get({ plain: true });
         const oldEmpid = empidField ? oldUser[empidField] : null;
         // const oldUsername = nameField ? oldUser[nameField] : null;
-        const fullOldUsername = nameField ? oldUser[nameField] : null;  // for metadata (always set)
+        const fullOldUsername = nameField ? oldUser[nameField] : null; // for metadata (always set)
         let oldUsername = null;
 
-        if (nameField && updateData[nameField] && updateData[nameField] !== oldUser[nameField]) {
+        if (
+          nameField &&
+          updateData[nameField] &&
+          updateData[nameField] !== oldUser[nameField]
+        ) {
           updatedFields.push("name");
           oldUsername = oldUser[nameField]; // only set if name changed
         }
@@ -1776,7 +1793,7 @@ const updateUserById = async (req, res) => {
         const oldHQ = oldUser.HQ || null;
         const oldRegion = oldUser.REGION || null;
         const oldZone = oldUser.ZONE || null;
-        const oldManagerId = parentKey ? (oldUser[parentKey] || null) : null;
+        const oldManagerId = parentKey ? oldUser[parentKey] || null : null;
         const oldIdForLog = id;
 
         // Update password if provided
@@ -1792,14 +1809,14 @@ const updateUserById = async (req, res) => {
           if (updateData.HQ && typeof updateData.HQ === "string") {
             updateData.HQ = updateData.HQ.toUpperCase();
           }
-          const updateObj = { ...updateData, [businessKey]: updateData[businessKey] };
+          const updateObj = {
+            ...updateData,
+            [businessKey]: updateData[businessKey],
+          };
           if (updateObj.HQ && typeof updateObj.HQ === "string") {
             updateObj.HQ = updateObj.HQ.toUpperCase();
           }
-          await user.update(
-            updateObj,
-            { transaction: t }
-          );
+          await user.update(updateObj, { transaction: t });
 
           // If parentId is also being changed, update association as before
           if (
@@ -1845,8 +1862,6 @@ const updateUserById = async (req, res) => {
           }
         }
 
-
-
         // --- Perform update ---
         await user.update(updateData, { transaction: t });
 
@@ -1863,13 +1878,15 @@ const updateUserById = async (req, res) => {
         const newHQ = updatedUser.HQ || null;
         const newRegion = updatedUser.REGION || null;
         const newZone = updatedUser.ZONE || null;
-        const newManagerId = parentKey ? (updatedUser[parentKey] || null) : null;
+        const newManagerId = parentKey ? updatedUser[parentKey] || null : null;
         const newIdForLog = updateData[businessKey] || id;
 
-
-
         // Track changes manually
-        if (nameField && updateData[nameField] && updateData[nameField] !== oldUser[nameField]) {
+        if (
+          nameField &&
+          updateData[nameField] &&
+          updateData[nameField] !== oldUser[nameField]
+        ) {
           updatedFields.push("name");
           oldUsername = oldUser[nameField];
         }
@@ -1895,19 +1912,19 @@ const updateUserById = async (req, res) => {
         // Only include the specified fields in the response metadata, with dynamic keys for empid and username
         let empid, username;
         switch (name) {
-          case 'Tlm':
+          case "Tlm":
             empid = updatedUser?.TLMEmpID || updateData.TLMEmpID;
             username = updatedUser?.TLMName || updateData.TLMName;
             break;
-          case 'Slm':
+          case "Slm":
             empid = updatedUser?.SLMEmpID || updateData.SLMEmpID;
             username = updatedUser?.SLMName || updateData.SLMName;
             break;
-          case 'Flm':
+          case "Flm":
             empid = updatedUser?.FLMEmpID || updateData.FLMEmpID;
             username = updatedUser?.BDMName || updateData.BDMName;
             break;
-          case 'Mr':
+          case "Mr":
             empid = updatedUser?.MRID || updateData.MRID;
             username = updatedUser?.USERNAME || updateData.USERNAME;
             break;
@@ -1924,7 +1941,6 @@ const updateUserById = async (req, res) => {
           region: updatedUser?.REGION || updateData.REGION,
           zone: updatedUser?.ZONE || updateData.ZONE,
         };
-
 
         try {
           // --- Write audit log ---
@@ -1973,7 +1989,7 @@ const updateUserById = async (req, res) => {
             }),
           });
         } catch (logErr) {
-          console.error('Failed to create update log:', logErr);
+          console.error("Failed to create update log:", logErr);
         }
 
         await t.commit();
@@ -1983,8 +1999,7 @@ const updateUserById = async (req, res) => {
           message: `${name} updated successfully`,
           metadata: filteredUser,
         });
-      }
-      catch (err) {
+      } catch (err) {
         if (t.finished !== "commit") {
           await t.rollback();
           // console.error(`[updateUserById] Transaction rolled back for ${name} (${id}) at`, new Date().toISOString(), '\nError:', err);
@@ -1993,20 +2008,17 @@ const updateUserById = async (req, res) => {
         if (err.name === "SequelizeUniqueConstraintError") {
           const field = err.errors && err.errors[0] && err.errors[0].path;
           const value = err.errors && err.errors[0] && err.errors[0].value;
-          return res
-            .status(409)
-            .json({
-              message: `User with this ${field || "ID"} (${value || ""
-                }) already exists.`,
-            });
+          return res.status(409).json({
+            message: `User with this ${field || "ID"} (${
+              value || ""
+            }) already exists.`,
+          });
         }
         if (err.name === "SequelizeForeignKeyConstraintError") {
-          return res
-            .status(409)
-            .json({
-              message:
-                "Update failed due to foreign key constraint. Please update or remove dependent associations first.",
-            });
+          return res.status(409).json({
+            message:
+              "Update failed due to foreign key constraint. Please update or remove dependent associations first.",
+          });
         }
         console.error("Update error:", err);
         return res.status(500).json({ message: "Internal server error" });
@@ -2152,7 +2164,6 @@ const updateUserById = async (req, res) => {
 //   }
 // };
 
-
 const addUser = async (req, res) => {
   try {
     const { usertype, parentId, ...userData } = req.body;
@@ -2270,11 +2281,9 @@ const addUser = async (req, res) => {
         userData[field] === ""
     );
     if (missingFields.length > 0) {
-      return res
-        .status(400)
-        .json({
-          message: `Missing required fields: ${missingFields.join(", ")}`,
-        });
+      return res.status(400).json({
+        message: `Missing required fields: ${missingFields.join(", ")}`,
+      });
     }
 
     // Only use valid model fields for creation
@@ -2335,19 +2344,16 @@ const addUser = async (req, res) => {
             assocErr.errors && assocErr.errors[0] && assocErr.errors[0].path;
           const value =
             assocErr.errors && assocErr.errors[0] && assocErr.errors[0].value;
-          return res
-            .status(409)
-            .json({
-              message: `User Creation failed. User with this ${field || "ID"
-                } (${value || ""}) already exists.`,
-            });
-        }
-        return res
-          .status(500)
-          .json({
-            error: "User association failed, user rolled back.",
-            details: assocErr.message,
+          return res.status(409).json({
+            message: `User Creation failed. User with this ${field || "ID"} (${
+              value || ""
+            }) already exists.`,
           });
+        }
+        return res.status(500).json({
+          error: "User association failed, user rolled back.",
+          details: assocErr.message,
+        });
       }
     }
 
@@ -2445,7 +2451,6 @@ const deleteUserById = async (req, res) => {
   }
 };
 
-
 const handleLateralShift = async (req, res, adminId) => {
   const { userId, role, targetEmpId } = req.body;
   if (!userId || !role || !targetEmpId) {
@@ -2533,7 +2538,10 @@ const handleLateralShift = async (req, res, adminId) => {
         );
       }
       // Generate new vacant id for user1's previous position
-      newVacantId = `${userId}_vacant_${role.toLowerCase()}_${uuidv4().slice(0, 5)}`;
+      newVacantId = `${userId}_vacant_${role.toLowerCase()}_${uuidv4().slice(
+        0,
+        5
+      )}`;
 
       // --- Use temp id swap to avoid unique constraint error for ALL roles ---
       const tempId = `temp_swap_${uuidv4().slice(0, 6)}`;
@@ -2652,10 +2660,10 @@ const handleLateralShift = async (req, res, adminId) => {
               : null,
             oldManagerId: vacantRecord
               ? vacantRecord.flmId ||
-              vacantRecord.slmId ||
-              vacantRecord.tlmId ||
-              vacantRecord.adminId ||
-              null
+                vacantRecord.slmId ||
+                vacantRecord.tlmId ||
+                vacantRecord.adminId ||
+                null
               : null,
             oldUsername: null,
             oldPassword: null,
@@ -2682,18 +2690,16 @@ const handleLateralShift = async (req, res, adminId) => {
         throw logError;
       }
     });
-    return res
-      .status(200)
-      .json({
-        message: `User ${userId} shifted successfully.`,
-        newVacantId: `the new vacant id for the previous position of ${userId} is ${newVacantId}`,
-      });
+    return res.status(200).json({
+      message: `User ${userId} shifted successfully.`,
+      newVacantId: `the new vacant id for the previous position of ${userId} is ${newVacantId}`,
+    });
   } catch (err) {
     if (
       err.message === "Position is filled, cannot shift the user." ||
       err.message === "User not found" ||
       err.message ===
-      "Target user not found for the given role. Lateral shift is only allowed between users of the same role."
+        "Target user not found for the given role. Lateral shift is only allowed between users of the same role."
     ) {
       return res.status(400).json({ error: err.message });
     }
@@ -2703,7 +2709,6 @@ const handleLateralShift = async (req, res, adminId) => {
       .json({ error: "Lateral shift failed", details: err.message });
   }
 };
-
 
 const handleResignation = async (req, res, adminId) => {
   let oldHQ = null,
@@ -2778,9 +2783,11 @@ const handleResignation = async (req, res, adminId) => {
         });
         if (!reassignExists) {
           return res.status(400).json({
-            error: `Reassignment failed: ${role.toUpperCase()} with ID ${req.body.reassignToUser
-              } does not exist in ${r.model.name
-              }. Please create the user before reassigning.`,
+            error: `Reassignment failed: ${role.toUpperCase()} with ID ${
+              req.body.reassignToUser
+            } does not exist in ${
+              r.model.name
+            }. Please create the user before reassigning.`,
           });
         }
         const reassignId = req.body.reassignToUser;
@@ -3081,20 +3088,16 @@ const handleResignation = async (req, res, adminId) => {
             //   await pendingTask.save({ transaction: t });
             // }
           });
-          return res
-            .status(200)
-            .json({
-              message: `${role.toUpperCase()} resigned and reassigned to ${reassignId}`,
-              log: "Resignation and reassignment complete.",
-            });
+          return res.status(200).json({
+            message: `${role.toUpperCase()} resigned and reassigned to ${reassignId}`,
+            log: "Resignation and reassignment complete.",
+          });
         } catch (e) {
           console.error("Resignation with reassignment failed:", e);
-          return res
-            .status(500)
-            .json({
-              error: "Resignation with reassignment failed",
-              details: e.message,
-            });
+          return res.status(500).json({
+            error: "Resignation with reassignment failed",
+            details: e.message,
+          });
         }
       } else {
         // Vacancy-only resignation
@@ -3151,12 +3154,10 @@ const handleResignation = async (req, res, adminId) => {
               { transaction: t }
             );
           });
-          return res
-            .status(200)
-            .json({
-              message: `${userId} ${role.toUpperCase()} resigned successfully, ID is set to vacant.`,
-              vacatedId: vacantId,
-            });
+          return res.status(200).json({
+            message: `${userId} ${role.toUpperCase()} resigned successfully, ID is set to vacant.`,
+            vacatedId: vacantId,
+          });
         } catch (err) {
           console.error("Resignation failed:", err);
           return res
@@ -3174,7 +3175,6 @@ const handleResignation = async (req, res, adminId) => {
       .json({ error: "Resignation handler error", details: err.message });
   }
 };
-
 
 const handlePromotion = async (req, res, adminId) => {
   const { userId, role, targetEmpId } = req.body;
@@ -3304,10 +3304,10 @@ const handlePromotion = async (req, res, adminId) => {
             : null,
           oldManagerId: vacantRecord
             ? vacantRecord.flmId ||
-            vacantRecord.slmId ||
-            vacantRecord.tlmId ||
-            vacantRecord.adminId ||
-            null
+              vacantRecord.slmId ||
+              vacantRecord.tlmId ||
+              vacantRecord.adminId ||
+              null
             : null,
           oldUsername: null,
           oldPassword: null,
@@ -3327,7 +3327,9 @@ const handlePromotion = async (req, res, adminId) => {
     });
     return res
       .status(200)
-      .json({ message: `TLM ${userId} promoted sussefully and position vacated.` });
+      .json({
+        message: `TLM ${userId} promoted sussefully and position vacated.`,
+      });
   }
 
   try {
@@ -3367,7 +3369,6 @@ const handlePromotion = async (req, res, adminId) => {
       //   return res.status(400).json({ error: `User ${userId} not found in ${role.toUpperCase()} table` });
       // }
 
-
       // 3. Now check if target position is vacant
       const isVacant =
         targetEmpId.startsWith("vacant_") ||
@@ -3391,7 +3392,10 @@ const handlePromotion = async (req, res, adminId) => {
         if (!user1) throw new Error("User not found");
         const user1Name = user1[r.nameField];
         // Use correct prefix for the role being vacated
-        newVacantId = `${userId}_vacant_${role.toLowerCase()}_${uuidv4().slice(0, 5)}`;
+        newVacantId = `${userId}_vacant_${role.toLowerCase()}_${uuidv4().slice(
+          0,
+          5
+        )}`;
         // 1. Promote: update target vacant FLM (or SLM/TLM) row to new user's ID and name
         await targetR.model.update(
           { [targetR.key]: userId, [targetR.nameField]: user1Name },
@@ -3475,7 +3479,7 @@ const handlePromotion = async (req, res, adminId) => {
             newRole: null,
             note: `Position ${userId} vacated due to promotion to ${targetEmpId}.`,
             oldHQ: vacantRecord
-              ?vacantRecord.HQ || vacantRecord.Hq || null
+              ? vacantRecord.HQ || vacantRecord.Hq || null
               : null,
             oldRegion: vacantRecord
               ? vacantRecord.REGION || vacantRecord.Region || null
@@ -3485,10 +3489,10 @@ const handlePromotion = async (req, res, adminId) => {
               : null,
             oldManagerId: vacantRecord
               ? vacantRecord.flmId ||
-              vacantRecord.slmId ||
-              vacantRecord.tlmId ||
-              vacantRecord.adminId ||
-              null
+                vacantRecord.slmId ||
+                vacantRecord.tlmId ||
+                vacantRecord.adminId ||
+                null
               : null,
             oldUsername: null,
             oldPassword: null,
@@ -3506,11 +3510,9 @@ const handlePromotion = async (req, res, adminId) => {
           { transaction: t }
         );
       });
-      return res
-        .status(200)
-        .json({
-          message: `User ${userId} promoted successfully and previous position vacated.`,
-        });
+      return res.status(200).json({
+        message: `User ${userId} promoted successfully and previous position vacated.`,
+      });
     }
     // else {
     //   let user1, targetUser, user1Name, newVacantId;
@@ -3617,7 +3619,6 @@ const handlePromotion = async (req, res, adminId) => {
   }
 };
 
-
 const updateUser = async (req, res) => {
   let oldHQ = null,
     oldRegion = null,
@@ -3650,8 +3651,6 @@ const updateUser = async (req, res) => {
   }
 };
 
-
-
 const fetchLog = async (req, res) => {
   try {
     // const adminId = req.params.adminId;
@@ -3659,16 +3658,15 @@ const fetchLog = async (req, res) => {
     // return res.status(200).json(logs);
     // const { count, rows: logs } = await UserReplacementLog.findAndCountAll();
     const logs = await UserReplacementLog.findAll();
-const count = logs.length;
-return res.status(200).json({ total: count, logs });
+    const count = logs.length;
+    return res.status(200).json({ total: count, logs });
 
     return res.status(200).json({ total: count, logs });
   } catch (error) {
     console.error("Error fetching logs:", error);
     return res.status(500).json({ error: "Failed to fetch logs" });
   }
-}
-
+};
 
 const getVacantUsers = async (req, res) => {
   const { role } = req.query;
@@ -3721,11 +3719,9 @@ const getVacantUsers = async (req, res) => {
       const name = user[r.nameField];
       return (
         typeof id === "string" &&
-        (
-          id.toLowerCase().startsWith("vacant_") ||
+        (id.toLowerCase().startsWith("vacant_") ||
           name === null ||
-          (typeof name === "string" && name.toLowerCase() === "vacant")
-        )
+          (typeof name === "string" && name.toLowerCase() === "vacant"))
       );
     });
 
@@ -3748,24 +3744,23 @@ const getVacantUsers = async (req, res) => {
   }
 };
 
-
 const getManagerLocation = async (req, res) => {
   try {
     const { managerId } = req.params;
-    const {role} = req.query;
+    const { role } = req.query;
 
     const roleMap = {
-      flm : {model: Flm, key: "FLMEmpID"},
-      slm : {model: Slm, key: "SLMEmpID"},
-      tlm : {model: Tlm, key: "TLMEmpID"},
-    }
+      flm: { model: Flm, key: "FLMEmpID" },
+      slm: { model: Slm, key: "SLMEmpID" },
+      tlm: { model: Tlm, key: "TLMEmpID" },
+    };
 
     const roleObj = roleMap[role.toLowerCase()];
     if (!roleObj) {
       return res.status(400).json({ error: "Invalid role" });
     }
 
-    const {model, key} = roleObj;
+    const { model, key } = roleObj;
 
     const manager = await model.findOne({ where: { [key]: managerId } });
     if (!manager) {
@@ -3782,28 +3777,27 @@ const getManagerLocation = async (req, res) => {
   }
 };
 
-
 const getActiveIds = async (req, res) => {
   try {
-    const {role} = req.query;
+    const { role } = req.query;
     const roleMap = {
-      mr : {model: Mr, key: "MRID", nameField: "USERNAME"},
-      flm : {model: Flm, key: "FLMEmpID", nameField: "BDMName"},
-      slm : {model: Slm, key: "SLMEmpID", nameField: "SLMName"},
-      tlm : {model: Tlm, key: "TLMEmpID", nameField: "TLMName"},
-    }
+      mr: { model: Mr, key: "MRID", nameField: "USERNAME" },
+      flm: { model: Flm, key: "FLMEmpID", nameField: "BDMName" },
+      slm: { model: Slm, key: "SLMEmpID", nameField: "SLMName" },
+      tlm: { model: Tlm, key: "TLMEmpID", nameField: "TLMName" },
+    };
 
     const roleObj = roleMap[role.toLowerCase()];
     if (!roleObj) {
       return res.status(400).json({ error: "Invalid role" });
     }
 
-    const {model, key, nameField} = roleObj;
+    const { model, key, nameField } = roleObj;
 
-    const users = await model.findAll({ attributes : [key, nameField] });
+    const users = await model.findAll({ attributes: [key, nameField] });
 
     const activeIds = users
-      .filter(user => {
+      .filter((user) => {
         const id = user[key];
         const name = (user[nameField] || "").toLowerCase();
         return (
@@ -3813,7 +3807,7 @@ const getActiveIds = async (req, res) => {
           name !== "vacant"
         );
       })
-      .map(user => user[key]);
+      .map((user) => user[key]);
     res.status(200).json({ ids: activeIds });
   } catch (err) {
     console.error("Error fetching active IDs:", err);
@@ -3821,12 +3815,10 @@ const getActiveIds = async (req, res) => {
   }
 };
 
-
 const addReservedUser = async (req, res) => {
   try {
     const { userType, empId, empName, HQ, region, zone, parentId } = req.body;
     let managerId, managerRole;
-
 
     const normalizedType = userType.trim().toLowerCase();
 
@@ -3837,13 +3829,15 @@ const addReservedUser = async (req, res) => {
       return res.status(400).json({ error: "Missing required fields: region" });
     }
     if (["slm", "flm", "mr"].includes(normalizedType) && !parentId) {
-      return res.status(400).json({ error: "Missing required fields: parentId" });
+      return res
+        .status(400)
+        .json({ error: "Missing required fields: parentId" });
     }
-
 
     if (normalizedType === "tlm") {
       // Manager is Admin, get from JWT
-      const authHeader = req.headers["authorization"] || req.headers["Authorization"];
+      const authHeader =
+        req.headers["authorization"] || req.headers["Authorization"];
       if (authHeader && authHeader.startsWith("Bearer ")) {
         try {
           const token = authHeader.split(" ")[1];
@@ -3854,18 +3848,29 @@ const addReservedUser = async (req, res) => {
           return res.status(401).json({ message: "Invalid or expired token" });
         }
       } else {
-        return res.status(401).json({ message: "Authorization token required" });
+        return res
+          .status(401)
+          .json({ message: "Authorization token required" });
       }
     } else if (normalizedType === "slm") {
-      if (!parentId) return res.status(400).json({ error: "parentId (tlmId) required for SLM" });
+      if (!parentId)
+        return res
+          .status(400)
+          .json({ error: "parentId (tlmId) required for SLM" });
       managerId = parentId;
       managerRole = "tlm";
     } else if (normalizedType === "flm") {
-      if (!parentId) return res.status(400).json({ error: "parentId (slmId) required for FLM" });
+      if (!parentId)
+        return res
+          .status(400)
+          .json({ error: "parentId (slmId) required for FLM" });
       managerId = parentId;
       managerRole = "slm";
     } else if (normalizedType === "mr") {
-      if (!parentId) return res.status(400).json({ error: "parentId (flmId) required for MR" });
+      if (!parentId)
+        return res
+          .status(400)
+          .json({ error: "parentId (flmId) required for MR" });
       managerId = parentId;
       managerRole = "flm";
     } else {
@@ -3882,12 +3887,13 @@ const addReservedUser = async (req, res) => {
       zone,
       managerId,
       managerRole,
-      status: "reserved"
+      status: "reserved",
     });
 
     // Log reserved user creation in UserReplacementLog - 2025-07-18
     let createdBy = null;
-    const authHeader = req.headers["authorization"] || req.headers["Authorization"];
+    const authHeader =
+      req.headers["authorization"] || req.headers["Authorization"];
     if (authHeader && authHeader.startsWith("Bearer ")) {
       try {
         const token = authHeader.split(" ")[1];
@@ -3902,7 +3908,7 @@ const addReservedUser = async (req, res) => {
       createdBy,
       userId: empId,
       newId: empId,
-      action: 'Reserved user created',
+      action: "Reserved user created",
       newRole: roleUpper,
       oldUsername: empName,
       newHQ: HQ,
@@ -3918,8 +3924,8 @@ const addReservedUser = async (req, res) => {
         zone,
         managerId,
         managerRole,
-        status: 'reserved',
-      })
+        status: "reserved",
+      }),
     });
 
     res.status(201).json({ success: true, reservedUser: newReservedUser });
@@ -3928,9 +3934,6 @@ const addReservedUser = async (req, res) => {
     res.status(500).json({ error: "Failed to add reserved user" });
   }
 };
-
-
-
 
 const getHQsByRole = async (req, res) => {
   try {
@@ -3943,10 +3946,13 @@ const getHQsByRole = async (req, res) => {
     };
     const model = roleMap[role?.toLowerCase()];
     if (!model) return res.status(400).json({ error: "Invalid role" });
-    const hqs = await model.findAll({ attributes: [["HQ", "hq"]], group: ["HQ"] });
+    const hqs = await model.findAll({
+      attributes: [["HQ", "hq"]],
+      group: ["HQ"],
+    });
     // console.log("Fetched HQs for role", role, ":", hqs);
 
-    const uniqueHqs = hqs.map(row => row.dataValues.hq).filter(hq => !!hq);
+    const uniqueHqs = hqs.map((row) => row.dataValues.hq).filter((hq) => !!hq);
     // console.log("Unique HQs for role", role, ":", uniqueHqs);
     res.json({ hqs: uniqueHqs });
   } catch (err) {
@@ -3968,15 +3974,20 @@ const getVacantUsersByRoleAndHQ = async (req, res) => {
     if (!r) return res.status(400).json({ error: "Invalid role" });
     const users = await r.model.findAll({
       where: { HQ: hq },
-      attributes: [r.key, r.nameField]
+      attributes: [r.key, r.nameField],
     });
     const vacantIds = users
-      .filter(u => {
+      .filter((u) => {
         const id = u[r.key];
         const name = (u[r.nameField] || "").toLowerCase();
-        return id && (id.toLowerCase().startsWith("vacant_") || id.toLowerCase().includes("_vacant_") || name === "vacant");
+        return (
+          id &&
+          (id.toLowerCase().startsWith("vacant_") ||
+            id.toLowerCase().includes("_vacant_") ||
+            name === "vacant")
+        );
       })
-      .map(u => u[r.key]);
+      .map((u) => u[r.key]);
     res.json({ vacantIds });
   } catch (err) {
     console.error("Error fetching vacant users by HQ:", err);
@@ -3990,20 +4001,31 @@ const getVacantUserDetailsById = async (req, res) => {
     return res.status(400).json({ error: "role, hq, and id are required" });
   }
   const normalizedType = role.trim().toLowerCase();
-  let Model, roleLabel, idField, include = [];
+  let Model,
+    roleLabel,
+    idField,
+    include = [];
   if (normalizedType === "tlm") {
     Model = Tlm;
     roleLabel = "TLM";
     idField = "TLMEmpID";
     include = [
-      { model: Admin, through: { attributes: [] }, attributes: ["AdminId", "Name", "Gender", "MobileNumber"] },
+      {
+        model: Admin,
+        through: { attributes: [] },
+        attributes: ["AdminId", "Name", "Gender", "MobileNumber"],
+      },
     ];
   } else if (normalizedType === "slm") {
     Model = Slm;
     roleLabel = "SLM";
     idField = "SLMEmpID";
     include = [
-      { model: Tlm, as: "tlm", attributes: ["TLMEmpID", "TLMName", "HQ", "ZONE"] },
+      {
+        model: Tlm,
+        as: "tlm",
+        attributes: ["TLMEmpID", "TLMName", "HQ", "ZONE"],
+      },
     ];
   } else if (normalizedType === "flm") {
     Model = Flm;
@@ -4083,7 +4105,11 @@ const getVacantUserDetailsById = async (req, res) => {
             }
           }
         }
-      } else if (normalizedType === "flm" && user.slms && user.slms.length > 0) {
+      } else if (
+        normalizedType === "flm" &&
+        user.slms &&
+        user.slms.length > 0
+      ) {
         const slm = user.slms[0];
         hierarchy.slm = slm;
         if (slm.tlm) {
@@ -4097,7 +4123,11 @@ const getVacantUserDetailsById = async (req, res) => {
         if (user.tlm.Admins && user.tlm.Admins.length > 0) {
           hierarchy.tlm.admin = user.tlm.Admins[0];
         }
-      } else if (normalizedType === "tlm" && user.Admins && user.Admins.length > 0) {
+      } else if (
+        normalizedType === "tlm" &&
+        user.Admins &&
+        user.Admins.length > 0
+      ) {
         hierarchy.admin = user.Admins[0];
       }
       if (hierarchy.flm && hierarchy.flm.slms) delete hierarchy.flm.slms;
@@ -4107,7 +4137,11 @@ const getVacantUserDetailsById = async (req, res) => {
       if (user.Admins) delete user.Admins;
       return res.status(200).json({ role: roleLabel, data: user, hierarchy });
     } else {
-      return res.status(404).json({ error: "Vacant user not found with the selected role, HQ, and ID" });
+      return res
+        .status(404)
+        .json({
+          error: "Vacant user not found with the selected role, HQ, and ID",
+        });
     }
   } catch (error) {
     console.error("error fetching vacant user details by id", error);
@@ -4115,15 +4149,14 @@ const getVacantUserDetailsById = async (req, res) => {
   }
 };
 
-
 const getReservedUserIds = async (req, res) => {
   try {
     const { role } = req.query;
     const users = await ReservedUser.findAll({
       where: { role, status: "reserved" },
-      attributes: ["userId"]
+      attributes: ["userId"],
     });
-    res.json({ ids: users.map(u => u.userId) });
+    res.json({ ids: users.map((u) => u.userId) });
   } catch (err) {
     console.error("Error fetching reserved user IDs:", err);
     res.status(500).json({ error: "Failed to fetch reserved user IDs" });
@@ -4134,7 +4167,8 @@ const getReservedUserDetails = async (req, res) => {
   try {
     const { id } = req.params;
     const user = await ReservedUser.findOne({ where: { userId: id } });
-    if (!user) return res.status(404).json({ error: "Reserved user not found" });
+    if (!user)
+      return res.status(404).json({ error: "Reserved user not found" });
 
     let hierarchy = [];
     let currentManagerId = user.managerId;
@@ -4147,17 +4181,29 @@ const getReservedUserDetails = async (req, res) => {
       flm: { model: Flm, key: "FLMEmpID", label: "FLM" },
     };
 
-    while (currentManagerId && currentManagerRole && roleMap[currentManagerRole.toLowerCase()]) {
+    while (
+      currentManagerId &&
+      currentManagerRole &&
+      roleMap[currentManagerRole.toLowerCase()]
+    ) {
       const { model, key, label } = roleMap[currentManagerRole.toLowerCase()];
-      const manager = await model.findOne({ where: { [key]: currentManagerId } });
+      const manager = await model.findOne({
+        where: { [key]: currentManagerId },
+      });
       if (!manager) break;
       hierarchy.push({
         role: label,
         id: currentManagerId,
-        name: manager.Name || manager.TLMName || manager.SLMName || manager.BDMName || manager.USERNAME || "",
+        name:
+          manager.Name ||
+          manager.TLMName ||
+          manager.SLMName ||
+          manager.BDMName ||
+          manager.USERNAME ||
+          "",
         HQ: manager.HQ || "",
         REGION: manager.REGION || "",
-        ZONE: manager.ZONE || ""
+        ZONE: manager.ZONE || "",
       });
       // For Admin, stop; for others, try to fetch their manager if available
       if (currentManagerRole.toLowerCase() === "admin") break;
@@ -4183,10 +4229,15 @@ const replaceVacantWithReserved = async (req, res) => {
   try {
     const { vacantUserId, reservedUserId, role } = req.body;
     if (!vacantUserId || !reservedUserId || !role) {
-      return res.status(400).json({ error: "vacantUserId, reservedUserId, and role are required" });
+      return res
+        .status(400)
+        .json({ error: "vacantUserId, reservedUserId, and role are required" });
     }
     // 1. Find reserved user
-    const reservedUser = await ReservedUser.findOne({ where: { userId: reservedUserId }, transaction: t });
+    const reservedUser = await ReservedUser.findOne({
+      where: { userId: reservedUserId },
+      transaction: t,
+    });
     if (!reservedUser) throw new Error("Reserved user not found");
     // 2. Find main user model
     const roleMap = {
@@ -4198,7 +4249,10 @@ const replaceVacantWithReserved = async (req, res) => {
     const r = roleMap[role?.toLowerCase()];
     if (!r) throw new Error("Invalid role");
     // 3. Replace vacant user in main table
-    const vacantUser = await r.model.findOne({ where: { [r.key]: vacantUserId }, transaction: t });
+    const vacantUser = await r.model.findOne({
+      where: { [r.key]: vacantUserId },
+      transaction: t,
+    });
     if (!vacantUser) throw new Error("Vacant user not found");
     // Update all fields from reservedUser
     vacantUser[r.key] = reservedUser.userId;
@@ -4217,35 +4271,41 @@ const replaceVacantWithReserved = async (req, res) => {
 
     const roleUpper = role.trim().toUpperCase();
 
-    await UserReplacementLog.create({
-      userId: reservedUser.userId,
-      replacesUserId: vacantUserId,
-      action: "Reserved user replacement",
-      oldId: vacantUserId,
-      newId: reservedUser.userId,
-      oldHQ: null,
-      oldRegion: null,
-      oldZone: null,
-      oldRole: null,
-      oldManagerId: null,
-      newHQ: vacantUser.HQ,
-      newRegion: vacantUser.REGION,
-      newZone: vacantUser.ZONE,
-      newRole: roleUpper,
-      newManagerId: vacantUser.flmId || vacantUser.slmId || vacantUser.tlmId,
-      createdBy: req.body.adminId || req.query.adminId || req.params.id || "admin",
-    }, { transaction: t });
+    await UserReplacementLog.create(
+      {
+        userId: reservedUser.userId,
+        replacesUserId: vacantUserId,
+        action: "Reserved user replacement",
+        oldId: vacantUserId,
+        newId: reservedUser.userId,
+        oldHQ: null,
+        oldRegion: null,
+        oldZone: null,
+        oldRole: null,
+        oldManagerId: null,
+        newHQ: vacantUser.HQ,
+        newRegion: vacantUser.REGION,
+        newZone: vacantUser.ZONE,
+        newRole: roleUpper,
+        newManagerId: vacantUser.flmId || vacantUser.slmId || vacantUser.tlmId,
+        createdBy:
+          req.body.adminId || req.query.adminId || req.params.id || "admin",
+      },
+      { transaction: t }
+    );
     await t.commit();
-    res.json({ 
+    res.json({
       success: true,
       message: `Vacant user ${vacantUserId} was replaced by reserved user ${reservedUser.userId}`,
       updatedUser: vacantUser.get({ plain: true }),
-      reservedUser: reservedUser.get({ plain: true })
-     });
+      reservedUser: reservedUser.get({ plain: true }),
+    });
   } catch (err) {
     await t.rollback();
     console.error("Error replacing vacant user:", err);
-    res.status(500).json({ error: err.message || "Failed to replace vacant user" });
+    res
+      .status(500)
+      .json({ error: err.message || "Failed to replace vacant user" });
   }
 };
 
@@ -4268,16 +4328,13 @@ const getAllTlmLocations = async (req, res) => {
     res.status(500).json({ error: "Failed to fetch TLM locations" });
   }
 };
- 
+
 const getRegionsForSlm = async (req, res) => {
   try {
     const regions = await Slm.findAll({ attributes: ["REGION"] });
     const uniqueRegions = [];
     for (const region of regions) {
-      if (
-        region.REGION &&
-        !uniqueRegions.includes(region.REGION)
-      ) {
+      if (region.REGION && !uniqueRegions.includes(region.REGION)) {
         uniqueRegions.push(region.REGION);
       }
     }
@@ -4288,101 +4345,118 @@ const getRegionsForSlm = async (req, res) => {
   }
 };
 
-
 // Map DB fields to column labels (as in FE)
 const COLUMN_LABELS = {
-    createdBy: "Created By",
-    userId: "User ID",
-    replacesUserId: "Replaces User",
-    action: "Action",
-    oldId: "Old ID",
-    newId: "New ID",
-    oldHQ: "Old HQ",
-    newHQ: "New HQ",
-    oldRegion: "Old Region",
-    newRegion: "New Region",
-    oldZone: "Old Zone",
-    newZone: "New Zone",
-    oldRole: "Old Role",
-    newRole: "New Role",
-    oldManagerId: "Old Manager",
-    newManagerId: "New Manager",
-    oldUsername: "Old Username",
-    createdAt: "Created At"
+  createdBy: "Created By",
+  userId: "User ID",
+  replacesUserId: "Replaces User",
+  action: "Action",
+  oldId: "Old ID",
+  newId: "New ID",
+  oldHQ: "Old HQ",
+  newHQ: "New HQ",
+  oldRegion: "Old Region",
+  newRegion: "New Region",
+  oldZone: "Old Zone",
+  newZone: "New Zone",
+  oldRole: "Old Role",
+  newRole: "New Role",
+  oldManagerId: "Old Manager",
+  newManagerId: "New Manager",
+  oldUsername: "Old Username",
+  createdAt: "Created At",
 };
 
 function formatDate(date) {
-    if (!date) return '';
-    const d = new Date(date);
-    if (isNaN(d)) return '';
-    const day = String(d.getDate()).padStart(2, '0');
-    const month = String(d.getMonth() + 1).padStart(2, '0');
-    const year = d.getFullYear();
-    return `${day}-${month}-${year}`;
+  if (!date) return "";
+  const d = new Date(date);
+  if (isNaN(d)) return "";
+  const day = String(d.getDate()).padStart(2, "0");
+  const month = String(d.getMonth() + 1).padStart(2, "0");
+  const year = d.getFullYear();
+  return `${day}-${month}-${year}`;
 }
 
 const downloadLogsExcel = async (req, res) => {
-    try {
-        // Extract filters/search from query params
-        const {
-            action, oldHQ, newHQ, oldRegion, newRegion, oldZone, newZone,
-            createdAt, userId, search
-        } = req.query;
+  try {
+    // Extract filters/search from query params
+    const {
+      action,
+      oldHQ,
+      newHQ,
+      oldRegion,
+      newRegion,
+      oldZone,
+      newZone,
+      createdAt,
+      userId,
+      search,
+    } = req.query;
 
-        let where = {};
-        if (action) where.action = action;
-        if (oldHQ) where.oldHQ = oldHQ;
-        if (newHQ) where.newHQ = newHQ;
-        if (oldRegion) where.oldRegion = oldRegion;
-        if (newRegion) where.newRegion = newRegion;
-        if (oldZone) where.oldZone = oldZone;
-        if (newZone) where.newZone = newZone;
-        if (createdAt) where.createdAt = { [Op.between]: [`${createdAt} 00:00:00`, `${createdAt} 23:59:59`] };
-        if (userId) where.userId = userId;
+    let where = {};
+    if (action) where.action = action;
+    if (oldHQ) where.oldHQ = oldHQ;
+    if (newHQ) where.newHQ = newHQ;
+    if (oldRegion) where.oldRegion = oldRegion;
+    if (newRegion) where.newRegion = newRegion;
+    if (oldZone) where.oldZone = oldZone;
+    if (newZone) where.newZone = newZone;
+    if (createdAt)
+      where.createdAt = {
+        [Op.between]: [`${createdAt} 00:00:00`, `${createdAt} 23:59:59`],
+      };
+    if (userId) where.userId = userId;
 
-        if (search) {
-            where[Op.or] = Object.keys(COLUMN_LABELS).map(key => ({
-                [key]: { [Op.like]: `%${search}%` }
-            }));
-        }
-
-        const logs = await UserReplacementLog.findAll({ where, order: [['createdAt', 'DESC']] });
-
-        const data = logs.map(log => {
-            const row = {};
-            for (const key of Object.keys(COLUMN_LABELS)) {
-                let value = log[key];
-                if (key === 'createdAt' && value) {
-                    value = formatDate(value);
-                }
-                row[COLUMN_LABELS[key]] = value || '';
-            }
-            return row;
-        });
-
-        // Add header if no data (to ensure at least one row)
-        if (data.length === 0) {
-            data.push(Object.fromEntries(Object.values(COLUMN_LABELS).map(l => [l, ''])));
-        }
-
-        // Create worksheet and workbook
-        const ws = XLSX.utils.json_to_sheet(data);
-        const wb = XLSX.utils.book_new();
-        XLSX.utils.book_append_sheet(wb, ws, 'Logs');
-
-        // Write to buffer
-        const buf = XLSX.write(wb, { type: 'buffer', bookType: 'xlsx' });
-
-        // Set headers and send
-        res.setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
-        res.setHeader('Content-Disposition', 'attachment; filename=logs.xlsx');
-        res.send(buf);
-    } catch (err) {
-        console.error('Error generating Excel:', err);
-        res.status(500).json({ error: 'Failed to generate Excel' });
+    if (search) {
+      where[Op.or] = Object.keys(COLUMN_LABELS).map((key) => ({
+        [key]: { [Op.like]: `%${search}%` },
+      }));
     }
-};
 
+    const logs = await UserReplacementLog.findAll({
+      where,
+      order: [["createdAt", "DESC"]],
+    });
+
+    const data = logs.map((log) => {
+      const row = {};
+      for (const key of Object.keys(COLUMN_LABELS)) {
+        let value = log[key];
+        if (key === "createdAt" && value) {
+          value = formatDate(value);
+        }
+        row[COLUMN_LABELS[key]] = value || "";
+      }
+      return row;
+    });
+
+    // Add header if no data (to ensure at least one row)
+    if (data.length === 0) {
+      data.push(
+        Object.fromEntries(Object.values(COLUMN_LABELS).map((l) => [l, ""]))
+      );
+    }
+
+    // Create worksheet and workbook
+    const ws = XLSX.utils.json_to_sheet(data);
+    const wb = XLSX.utils.book_new();
+    XLSX.utils.book_append_sheet(wb, ws, "Logs");
+
+    // Write to buffer
+    const buf = XLSX.write(wb, { type: "buffer", bookType: "xlsx" });
+
+    // Set headers and send
+    res.setHeader(
+      "Content-Type",
+      "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+    );
+    res.setHeader("Content-Disposition", "attachment; filename=logs.xlsx");
+    res.send(buf);
+  } catch (err) {
+    console.error("Error generating Excel:", err);
+    res.status(500).json({ error: "Failed to generate Excel" });
+  }
+};
 
 module.exports = {
   handleAdminCreation,
@@ -4421,6 +4495,5 @@ module.exports = {
   getVacantUserDetailsById,
   getRegionsForSlm,
   getAllTlmLocations,
-  downloadLogsExcel
+  downloadLogsExcel,
 };
-
