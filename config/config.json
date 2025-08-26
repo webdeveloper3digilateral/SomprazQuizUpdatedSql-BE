@@ -1,0 +1,24 @@
+{
+  "development": {
+    "username": "",
+    "password": "",
+    "database": "quizsql",
+    "host": "",
+    "dialect": "mysql",
+    "logging": false
+  },
+  "test": {
+    "username": " ",
+    "password": " ",
+    "database": "quizsql",
+    "host": " ",
+    "dialect": "mysql"
+  },
+  "production": {
+    "username": " ",
+    "password": " ",
+    "database": "quizsql",
+    "host": " ",
+    "dialect": "mysql"
+  }
+}
