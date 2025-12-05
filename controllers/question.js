@@ -3,7 +3,8 @@ const colors = require("colors");
 const csv = require("fast-csv");
 const fs = require("fs");
 const path = require('path');
-const { sequelize } = require('../models')
+const { sequelize, Sequelize } = require('../models')
+const { Op } = require('sequelize');
 const { customAlphabet } = require("nanoid");
 const nanoid = customAlphabet("ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789", 6);
 
@@ -450,6 +451,8 @@ const addQuestion = async (req, res) => {
   
 
   const fileUpload = async (req, res) => {
+    const transaction = await sequelize.transaction();
+    
     try {
       if (!req.file) {
         return res.status(400).send({ message: "Please upload a CSV file!" });
@@ -458,82 +461,266 @@ const addQuestion = async (req, res) => {
       const csvData = [];
       const invalidQuestions = [];
       const filePath = path.join(__dirname, "..", "uploads", req.file.filename);
-      const promises = [];
+      const allRows = [];
   
-      fs.createReadStream(filePath)
-        .pipe(csv.parse({ headers: true }))
-        .on("error", (error) => {
-          console.error("CSV parsing error:", error.message);
-          return res.status(500).send({ message: "CSV parsing error: " + error.message });
-        })
-        .on("data", (row) => {
-          const promise = (async () => {
-            try {
-              const transformedData = transformCSVData(row);
-              if (transformedData) {
-                // Generate shared ID
-                const sharedId = nanoid();
-  
-                const newQuestion = await Question.create({
-                  id: sharedId,
-                  question: transformedData.question,
-                  category: transformedData.category,
-                  level: transformedData.level,
-                });
-  
-                await QuestionMatrix.create({
-                  questionObjId: sharedId,
-                  question: transformedData.question,
-                  category: transformedData.category,
-                  level: transformedData.level,
-                  usage: 0,
-                  correctFlag: 0,
-                  wrongFlag: 0,
-                });
-  
-                const answerOptions = transformedData.answerOptions.map((option) => ({
-                  answer: option.answer,
-                  // isCorrect: option.isCorrect,
-                  // isCorrect: option.isCorrect === true || option.isCorrect === "true",
-                  isCorrect: option.isCorrect === true || option.isCorrect === "true" ? "true" : "false",
-                  questionId: sharedId, // Link to Question.id
-                }));
-  
-                await AnswerOption.bulkCreate(answerOptions);
-  
-                csvData.push(newQuestion);
-              } else {
-                console.log("Invalid data:", row);
-                invalidQuestions.push(row.Question);
-              }
-            } catch (error) {
-              console.log("Error while creating question:", error.message);
-              invalidQuestions.push(row.Question);
+      // First, read all CSV rows into memory
+      await new Promise((resolve, reject) => {
+        fs.createReadStream(filePath)
+          .pipe(csv.parse({ headers: true }))
+          .on("error", (error) => {
+            console.error("CSV parsing error:", error.message);
+            reject(error);
+          })
+          .on("data", (row) => {
+            allRows.push(row);
+          })
+          .on("end", () => {
+            resolve();
+          });
+      });
+
+      if (allRows.length === 0) {
+        await transaction.rollback();
+        return res.status(400).send({ message: "CSV file is empty!" });
+      }
+
+      console.log(`Processing ${allRows.length} questions...`);
+
+      // Transform all rows and check for duplicates within CSV
+      const transformedRows = [];
+      const csvQuestionTextSet = new Set(); // Track question texts within CSV to prevent duplicates
+      
+      for (const row of allRows) {
+        try {
+          const transformedData = transformCSVData(row);
+          if (transformedData) {
+            // Check for duplicate question text within CSV (case-insensitive)
+            const questionKey = transformedData.question.toLowerCase().trim();
+            
+            if (csvQuestionTextSet.has(questionKey)) {
+              console.log(`Skipping duplicate question in CSV: ${transformedData.question.substring(0, 50)}...`);
+              invalidQuestions.push(row.Question || transformedData.question);
+              continue;
             }
-          })();
-  
-          promises.push(promise);
-        })
-        .on("end", async () => {
-          try {
-            await Promise.all(promises);
-            res.status(200).send({
-              message: "File uploaded successfully!",
-              data: csvData,
-              invalidQuestions,
-            });
-          } catch (error) {
-            console.error("Error in processing file:", error.message);
-            res.status(500).send({ message: "Error processing CSV data." });
+            
+            csvQuestionTextSet.add(questionKey);
+            transformedRows.push({ row, transformedData });
+          } else {
+            console.log("Invalid data:", row);
+            invalidQuestions.push(row.Question || "Unknown");
           }
+        } catch (error) {
+          console.log("Error transforming row:", error.message);
+          invalidQuestions.push(row.Question || "Unknown");
+        }
+      }
+
+      // Check for existing questions in database (batch lookup)
+      // Fetch all questions and filter in memory for case-insensitive comparison
+      const questionTextsFromCSV = transformedRows.map(r => r.transformedData.question.toLowerCase().trim());
+      const questionTextSetFromCSV = new Set(questionTextsFromCSV);
+      
+      const allQuestions = await Question.findAll({
+        attributes: ['id', 'question'],
+        transaction
+      });
+      
+      // Filter to only questions that match (case-insensitive)
+      const existingQuestions = allQuestions.filter(q => 
+        questionTextSetFromCSV.has(q.question.toLowerCase().trim())
+      );
+
+      const existingQuestionMap = new Map(
+        existingQuestions.map(q => [q.question.toLowerCase().trim(), q])
+      );
+
+      // Prepare bulk data arrays
+      const questionsToCreate = [];
+      const questionMatricesToCreate = [];
+      const answerOptionsToCreate = [];
+      const existingQuestionIds = new Set();
+
+      for (const { row, transformedData } of transformedRows) {
+        const questionKey = transformedData.question.toLowerCase().trim();
+        const existingQuestion = existingQuestionMap.get(questionKey);
+
+        if (existingQuestion) {
+          // Question already exists - skip but track it
+          console.log(`Question already exists: ${transformedData.question.substring(0, 50)}...`);
+          existingQuestionIds.add(existingQuestion.id);
+          invalidQuestions.push(row.Question || transformedData.question);
+          continue;
+        }
+
+        // Generate shared ID
+        const sharedId = nanoid();
+
+        questionsToCreate.push({
+          id: sharedId,
+          question: transformedData.question,
+          category: transformedData.category,
+          level: transformedData.level,
         });
+
+        questionMatricesToCreate.push({
+          questionObjId: sharedId,
+          question: transformedData.question,
+          category: transformedData.category,
+          level: transformedData.level,
+          usage: 0,
+          correctFlag: 0,
+          wrongFlag: 0,
+        });
+
+        // Prepare answer options
+        const answerOptions = transformedData.answerOptions.map((option) => ({
+          answer: option.answer,
+          isCorrect: option.isCorrect === true || option.isCorrect === "true" ? "true" : "false",
+          questionId: sharedId,
+        }));
+
+        answerOptionsToCreate.push(...answerOptions);
+      }
+
+      // Execute bulk operations
+      console.log(`Creating ${questionsToCreate.length} questions, ${questionMatricesToCreate.length} matrices, ${answerOptionsToCreate.length} answer options...`);
+
+      const [createdQuestions] = await Promise.all([
+        questionsToCreate.length > 0 
+          ? Question.bulkCreate(questionsToCreate, { transaction, returning: true })
+          : Promise.resolve([]),
+        questionMatricesToCreate.length > 0
+          ? QuestionMatrix.bulkCreate(questionMatricesToCreate, { transaction, returning: true })
+          : Promise.resolve([]),
+      ]);
+
+      // Create answer options in batches if there are many
+      if (answerOptionsToCreate.length > 0) {
+        // Split into chunks of 1000 to avoid query size limits
+        const chunkSize = 1000;
+        for (let i = 0; i < answerOptionsToCreate.length; i += chunkSize) {
+          const chunk = answerOptionsToCreate.slice(i, i + chunkSize);
+          await AnswerOption.bulkCreate(chunk, { transaction });
+        }
+      }
+
+      // Commit transaction
+      await transaction.commit();
+
+      console.log(`Successfully processed ${createdQuestions.length} questions`);
+
+      res.status(200).send({
+        message: "File uploaded successfully!",
+        stats: {
+          total: allRows.length,
+          created: createdQuestions.length,
+          skipped: invalidQuestions.length,
+          duplicates: existingQuestionIds.size,
+        },
+        data: createdQuestions.map(q => ({
+          id: q.id,
+          question: q.question,
+          category: q.category,
+          level: q.level,
+        })),
+        invalidQuestions: invalidQuestions.slice(0, 50), // Limit to first 50 for response
+      });
     } catch (error) {
+      await transaction.rollback();
       console.error("Catch error:", error.message);
       res.status(500).send({
         message: "Could not upload the file: " + req.file?.originalname,
+        error: error.message,
       });
     }
   };
+
+//takes duplicate rows as well
+  // const fileUpload = async (req, res) => {
+  //   try {
+  //     if (!req.file) {
+  //       return res.status(400).send({ message: "Please upload a CSV file!" });
+  //     }
+  
+  //     const csvData = [];
+  //     const invalidQuestions = [];
+  //     const filePath = path.join(__dirname, "..", "uploads", req.file.filename);
+  //     const promises = [];
+  
+  //     fs.createReadStream(filePath)
+  //       .pipe(csv.parse({ headers: true }))
+  //       .on("error", (error) => {
+  //         console.error("CSV parsing error:", error.message);
+  //         return res.status(500).send({ message: "CSV parsing error: " + error.message });
+  //       })
+  //       .on("data", (row) => {
+  //         const promise = (async () => {
+  //           try {
+  //             const transformedData = transformCSVData(row);
+  //             if (transformedData) {
+  //               // Generate shared ID
+  //               const sharedId = nanoid();
+  
+  //               const newQuestion = await Question.create({
+  //                 id: sharedId,
+  //                 question: transformedData.question,
+  //                 category: transformedData.category,
+  //                 level: transformedData.level,
+  //               });
+  
+  //               await QuestionMatrix.create({
+  //                 questionObjId: sharedId,
+  //                 question: transformedData.question,
+  //                 category: transformedData.category,
+  //                 level: transformedData.level,
+  //                 usage: 0,
+  //                 correctFlag: 0,
+  //                 wrongFlag: 0,
+  //               });
+  
+  //               const answerOptions = transformedData.answerOptions.map((option) => ({
+  //                 answer: option.answer,
+  //                 // isCorrect: option.isCorrect,
+  //                 // isCorrect: option.isCorrect === true || option.isCorrect === "true",
+  //                 isCorrect: option.isCorrect === true || option.isCorrect === "true" ? "true" : "false",
+  //                 questionId: sharedId, // Link to Question.id
+  //               }));
+  
+  //               await AnswerOption.bulkCreate(answerOptions);
+  
+  //               csvData.push(newQuestion);
+  //             } else {
+  //               console.log("Invalid data:", row);
+  //               invalidQuestions.push(row.Question);
+  //             }
+  //           } catch (error) {
+  //             console.log("Error while creating question:", error.message);
+  //             invalidQuestions.push(row.Question);
+  //           }
+  //         })();
+  
+  //         promises.push(promise);
+  //       })
+  //       .on("end", async () => {
+  //         try {
+  //           await Promise.all(promises);
+  //           res.status(200).send({
+  //             message: "File uploaded successfully!",
+  //             data: csvData,
+  //             invalidQuestions,
+  //           });
+  //         } catch (error) {
+  //           console.error("Error in processing file:", error.message);
+  //           res.status(500).send({ message: "Error processing CSV data." });
+  //         }
+  //       });
+  //   } catch (error) {
+  //     console.error("Catch error:", error.message);
+  //     res.status(500).send({
+  //       message: "Could not upload the file: " + req.file?.originalname,
+  //     });
+  //   }
+  // };
   
   module.exports = {
     addQuestion,

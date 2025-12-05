@@ -1,5 +1,9 @@
 const {Flm,Slm,Tlm,LoginLogFlm} = require('../models')
 
+const bcrypt = require("bcrypt");
+const SALT_ROUNDS = 10;
+
+
 const flmRegister = async (req, res) => {
     try {
         const { ID, NAME, PASSWORD, HQ, REGION, ZONE } = req.body;
@@ -23,23 +27,28 @@ const flmRegister = async (req, res) => {
             });
         }
 
-        const newFlm = await Flm.create({
-            FLMEmpID: ID,
-            BDMName: NAME,
-            Password: PASSWORD,
-            HQ: HQ,
-            REGION: REGION,
-            ZONE: ZONE,
-            slmId: Id
-        });
+         const hashedPassword = await bcrypt.hash(PASSWORD, SALT_ROUNDS);
 
-        await slm.addFlm(newFlm); 
+    const newFlm = await Flm.create({
+      FLMEmpID: ID,
+      BDMName: NAME,
+      Password: hashedPassword,
+      HQ,
+      REGION,
+      ZONE,
+      slmId: Id
+    });
 
-        return res.status(201).json({
-            msg: 'Flm created successfully',
-            success: true,
-            Flm: newFlm,
-        });
+    await slm.addFlm(newFlm); 
+
+    const flmObj = newFlm.toJSON();
+    delete flmObj.Password;
+
+    return res.status(201).json({
+      msg: 'Flm created successfully',
+      success: true,
+      Flm: flmObj,
+    });
     } catch (error) {
         const errMsg = error.message;
         return res.status(500).json({
@@ -62,29 +71,32 @@ const flmLogin = async (req, res) => {
             });
         }
 
-        if (PASSWORD === flm.Password) {
-            const logCount = await LoginLogFlm.count({ where: { flmEmpID: ID } });
+      
+    const isValid = await bcrypt.compare(PASSWORD, flm.Password);
 
-            await LoginLogFlm.create({
-                flmEmpID: ID,
-                timestamp: new Date(),
-                cnt: logCount + 1
-            });
+    if (!isValid) {
+      return res.status(400).json({
+        msg: "Password is not correct",
+        success: false
+      });
+    }
 
-            const flmData = { ...flm.toJSON() };
-            delete flmData.Password;
+    const logCount = await LoginLogFlm.count({ where: { flmEmpID: ID } });
 
-            return res.status(200).json({
-                msg: "Login Done",
-                success: true,
-                flm: flmData
-            });
-        } else {
-            return res.status(400).json({
-                msg: "Password is not correct",
-                success: false
-            });
-        }
+    await LoginLogFlm.create({
+      flmEmpID: ID,
+      timestamp: new Date(),
+      cnt: logCount + 1
+    });
+
+    const flmData = flm.toJSON();
+    delete flmData.Password;
+
+    return res.status(200).json({
+      msg: "Login Done",
+      success: true,
+      flm: flmData
+    });
     } catch (error) {
         return res.status(500).json({
             success: false,

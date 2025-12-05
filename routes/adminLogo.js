@@ -7,16 +7,17 @@ const {
   getLogoById,
 } = require("../controllers/adminLogo");
 
+const upload = require("../config/multerConfig");
 
-const storage = multer.diskStorage({
-  destination: "./uploads",
-  filename: function (req, file, cb) {
-    const trimmedOriginalname = file.originalname.replace(/\s+/g, "");
-    const finalFilename = `${Date.now()}-${trimmedOriginalname}`;
-    cb(null, finalFilename);
-  },
-});
-const upload = multer({ storage });
+// const storage = multer.diskStorage({
+//   destination: "./uploads",
+//   filename: function (req, file, cb) {
+//     const trimmedOriginalname = file.originalname.replace(/\s+/g, "");
+//     const finalFilename = `${Date.now()}-${trimmedOriginalname}`;
+//     cb(null, finalFilename);
+//   },
+// });
+// const upload = multer({ storage });
 
 
 router.post("/create-admin-logo", upload.single("image"), handleAdminLogoPost);

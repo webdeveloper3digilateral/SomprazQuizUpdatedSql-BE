@@ -44,6 +44,7 @@ db.CategoryMatrix = require("../models/categoryMatrix")(sequelize, DataTypes);
 db.Category = require("../models/category")(sequelize, DataTypes);
 db.TlmSlm = require("../models/tlmslm")(sequelize, DataTypes);
 db.AdminTlm = require("../models/adminTlm")(sequelize, DataTypes);
+db.Session = require("../models/session")(sequelize, DataTypes);
 
 
 

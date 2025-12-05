@@ -27,6 +27,7 @@ const {
   UserReplacementLog,
   Task,
   ReservedUser,
+  Session,
 } = require("../models");
 const moment = require("moment");
 const path = require("path");
@@ -35,6 +36,38 @@ const axios = require("axios");
 const { error } = require("console");
 const { Op } = require("sequelize");
 // const baseUrl = 'http://localhost:5050';
+
+const bcrypt = require("bcrypt");
+const SALT_ROUNDS = 10;
+
+// Helper function to safely hash passwords from Excel data
+// Excel may read passwords as numbers, so we need to convert to string and validate
+async function safeHashPassword(password) {
+  // Return undefined if password is null or undefined
+  if (password === null || password === undefined) {
+    return undefined;
+  }
+
+  // Convert to string (handles numbers from Excel, e.g., "12345" might be read as number 12345)
+  const passwordStr = String(password).trim();
+
+  // Return undefined if empty after trimming
+  if (passwordStr === "") {
+    return undefined;
+  }
+
+  // Skip if already hashed (bcrypt hashes start with $2a$, $2b$, or $2y$)
+  if (
+    passwordStr.startsWith("$2a$") ||
+    passwordStr.startsWith("$2b$") ||
+    passwordStr.startsWith("$2y$")
+  ) {
+    return passwordStr; // Return as-is if already hashed
+  }
+
+  // Hash the plain text password
+  return await bcrypt.hash(passwordStr, SALT_ROUNDS);
+}
 
 // Helper to always fetch latest user credentials for audit logs in update user function(promotion,resign and lateral shift)
 async function getUserCredentialsForLog(model, id, role, transaction) {
@@ -100,17 +133,24 @@ const handleAdminCreation = async (req, res) => {
       });
     }
 
+    //Hash password before storing
+    const hashedPassword = await bcrypt.hash(Password, SALT_ROUNDS);
+
     const newAdmin = await Admin.create({
       name,
       AdminId,
-      Password,
+      Password: hashedPassword,
       Gender,
       MobileNumber,
     });
 
+    //Never send password back
+    const adminObj = newAdmin.toJSON();
+    delete adminObj.Password;
+
     return res.status(200).json({
       success: true,
-      newAdmin,
+      admin: adminObj,
     });
   } catch (error) {
     console.error("Error in handleAdminCreation:", error);
@@ -124,54 +164,123 @@ const handleAdminCreation = async (req, res) => {
 const handleAdminLogin = async (req, res) => {
   try {
     const { AdminId, Password } = req.body;
-    // console.log(req.body);
 
     const admin = await Admin.findOne({ where: { AdminId } });
-    // console.log({ admin });
-
-    if (admin) {
-      if (admin.Password === Password) {
-        // console.log("process.env.SECRET: ", process.env.SECRET);
-
-        const name = admin.Name;
-
-        const token = jwt.sign(
-          {
-            id: admin.AdminId,
-            //role: admin.role
-          },
-          process.env.SECRET
-        );
-
-        // Create a plain object and remove password
-        const { Password: _, ...adminWithoutPassword } = admin.toJSON();
-
-        return res.status(200).json({
-          msg: "Login",
-          TAG: "ADMIN",
-          success: true,
-          admin: adminWithoutPassword,
-          token,
-          name,
-        });
-      } else {
-        return res.status(400).json({
-          msg: "Password is Incorrect",
-          success: false,
-        });
-      }
-    } else {
+    if (!admin) {
       return res.status(400).json({
         msg: "Admin Not Found",
         success: false,
       });
     }
+
+    // Compare with hashed password
+    const isValid = await bcrypt.compare(Password, admin.Password);
+    if (!isValid) {
+      return res.status(400).json({
+        msg: "Password is Incorrect",
+        success: false,
+      });
+    }
+
+    const name = admin.name || admin.Name;
+
+    // ---------------------------------------
+    // FIX: Add session timeout (JWT expiresIn)
+    // ---------------------------------------
+    const token = jwt.sign(
+      { id: admin.AdminId },
+      process.env.SECRET,
+      { expiresIn: "30m" } // <-- Session Timeout
+    );
+
+    // ---------------------------------------
+    // SECURITY FIX: Prevent concurrent logins
+    // Invalidate all existing sessions for this admin
+    // ---------------------------------------
+    await Session.update(
+      { isActive: false },
+      {
+        where: {
+          userId: admin.AdminId,
+          userType: "admin",
+          isActive: true,
+        },
+      }
+    );
+
+    // Calculate expiration time (30 minutes from now)
+    const expiresAt = new Date();
+    expiresAt.setMinutes(expiresAt.getMinutes() + 30);
+
+    // Create new session record
+    await Session.create({
+      userId: admin.AdminId,
+      userType: "admin",
+      token: token,
+      expiresAt: expiresAt,
+      isActive: true,
+      ipAddress: req.ip || req.connection.remoteAddress,
+      userAgent: req.get("user-agent"),
+    });
+
+    // // Optional Refresh Token (7 days)
+    // const refreshToken = jwt.sign(
+    //   { id: admin.AdminId },
+    //   process.env.SECRET,
+    //   { expiresIn: "7d" }
+    // );
+
+    // Remove password before sending
+    const { Password: _, ...adminWithoutPassword } = admin.toJSON();
+
+    return res.status(200).json({
+      msg: "Login",
+      TAG: "ADMIN",
+      success: true,
+      admin: adminWithoutPassword,
+      token,
+      // refreshToken,
+      name,
+    });
   } catch (error) {
-    const errMsg = error.message;
-    // console.log({ errMsg });
     return res.status(500).json({
       msg: "Internal Server Error",
-      errMsg,
+      errMsg: error.message,
+    });
+  }
+};
+
+const handleAdminLogout = async (req, res) => {
+  try {
+    const authHeader = req.headers.authorization;
+    if (!authHeader) {
+      return res.status(401).json({
+        msg: "Authorization header missing",
+        success: false,
+      });
+    }
+
+    const token = authHeader.split(" ")[1];
+
+    // Invalidate the session
+    await Session.update(
+      { isActive: false },
+      {
+        where: {
+          token: token,
+          isActive: true,
+        },
+      }
+    );
+
+    return res.status(200).json({
+      msg: "Logout successful",
+      success: true,
+    });
+  } catch (error) {
+    return res.status(500).json({
+      msg: "Internal Server Error",
+      errMsg: error.message,
     });
   }
 };
@@ -199,7 +308,7 @@ const handleAdminGet = async (req, res) => {
 const handleUpdateAdmin = async (req, res) => {
   try {
     const id = req.params.id;
-    const { Name, AdminId, Password, Gender, MobileNumber } = req.body;
+    const { Name, Password, Gender, MobileNumber } = req.body;
 
     const admin = await Admin.findOne({ where: { AdminId: id } });
 
@@ -207,14 +316,17 @@ const handleUpdateAdmin = async (req, res) => {
       return res.status(400).json({ msg: "Admin Not Found" });
     }
 
-    await admin.update({
+    const updatedFields = {
       Name,
-      Password,
       Gender,
       MobileNumber,
-    });
+    };
 
-    // console.log({ updatedAdmin: admin });
+    if (Password) {
+      updatedFields.Password = await bcrypt.hash(Password, 10);
+    }
+
+    await admin.update(updatedFields);
 
     return res.status(200).json({
       msg: "Admin Updated",
@@ -239,11 +351,18 @@ function excelDateToJSDate(serial) {
 }
 
 const handleExcelSheetUpload = async (req, res) => {
+  const { sequelize } = require("../models");
+  const transaction = await sequelize.transaction();
+
   try {
     const adminId = req.params.id;
 
-    const admin = await Admin.findOne({ where: { AdminId: adminId } });
+    const admin = await Admin.findOne({
+      where: { AdminId: adminId },
+      transaction,
+    });
     if (!admin) {
+      await transaction.rollback();
       return res.status(400).json({ msg: "Admin Not Found" });
     }
 
@@ -251,127 +370,558 @@ const handleExcelSheetUpload = async (req, res) => {
     const sheet = workbook.SheetNames[0];
     const data = xlsx.utils.sheet_to_json(workbook.Sheets[sheet]);
 
-    for (const row of data) {
-      // console.log("SheetDataExcel :", row);
-
-      // TLM
-      let tlm = await Tlm.findOne({ where: { TLMEmpID: row.TLMID } });
-      if (tlm) {
-        await tlm.update({
-          TLMName: row.TLMNAME,
-          Password: row.TLMPASSWORD,
-          HQ: row.TLMHQ,
-          ZONE: row.TLMZONE,
-        });
-      } else {
-        tlm = await Tlm.create({
-          TLMEmpID: row.TLMID,
-          TLMName: row.TLMNAME,
-          Password: row.TLMPASSWORD,
-          HQ: row.TLMHQ,
-          ZONE: row.TLMZONE,
-          adminId: admin.id,
-        });
-      }
-
-      await admin.addTlm(tlm);
-
-      // SLM
-      let slm = await Slm.findOne({ where: { SLMEmpID: row.SLMID } });
-      if (slm) {
-        await slm.update({
-          SLMName: row.SLMNAME,
-          Password: row.SLMPASSWORD,
-          HQ: row.SLMHQ,
-          REGION: row.SLMREGION,
-          ZONE: row.SLMZONE,
-        });
-      } else {
-        slm = await Slm.create({
-          SLMEmpID: row.SLMID,
-          SLMName: row.SLMNAME,
-          Password: row.SLMPASSWORD,
-          HQ: row.SLMHQ,
-          REGION: row.SLMREGION,
-          ZONE: row.SLMZONE,
-          tlmId: tlm.TLMEmpID,
-        });
-      }
-      // 2025-07-09: Changed from 'tlm.addSlm(slm)' to 'tlm.addSlmsMany(slm)' to ensure the TlmSlm join table is populated.
-      // This uses the correct belongsToMany association alias ('slmsMany') as per Sequelize conventions.
-      // This is critical for reporting and hierarchy features that depend on the TLM-SLM relationship.
-      await tlm.addSlmsMany(slm);
-
-      // FLM
-      let flm = await Flm.findOne({ where: { FLMEmpID: row.FLMID } });
-      if (flm) {
-        await flm.update({
-          BDMName: row.FLMNAME,
-          Password: row.FLMPASSWORD,
-          HQ: row.FLMHQ,
-          REGION: row.FLMREGION,
-          ZONE: row.FLMZONE,
-        });
-      } else {
-        flm = await Flm.create({
-          FLMEmpID: row.FLMID,
-          BDMName: row.FLMNAME,
-          Password: row.FLMPASSWORD,
-          HQ: row.FLMHQ,
-          REGION: row.FLMREGION,
-          ZONE: row.FLMZONE,
-          slmId: slm.SLMEmpID,
-        });
-      }
-      await slm.addFlm(flm);
-
-      // MR
-      let mr = await Mr.findOne({ where: { MRID: row.MRID } });
-
-      const cleanDOJ = excelDateToJSDate(row.MRDOJ); // Proper date conversion
-
-      if (mr) {
-        await mr.update({
-          USERNAME: row.MRNAME,
-          EMAIL: row.MREMAIL,
-          PASSWORD: row.MRPASSWORD,
-          ROLE: row.MRROLE,
-          HQ: row.MRHQ,
-          REGION: row.MRREGION,
-          ZONE: row.MRZONE,
-          BUSINESSUNIT: row.MRBUSSINESSUNIT,
-          DOJ: cleanDOJ,
-        });
-      } else {
-        mr = await Mr.create({
-          MRID: row.MRID,
-          USERNAME: row.MRNAME,
-          EMAIL: row.MREMAIL,
-          PASSWORD: row.MRPASSWORD,
-          ROLE: row.MRROLE,
-          HQ: row.MRHQ,
-          REGION: row.MRREGION,
-          ZONE: row.MRZONE,
-          BUSINESSUNIT: row.MRBUSSINESSUNIT,
-          DOJ: cleanDOJ,
-          flmId: flm.FLMEmpID,
-        });
-      }
-      await flm.addMr(mr);
+    if (!data || data.length === 0) {
+      await transaction.rollback();
+      return res.status(400).json({ msg: "No data found in Excel file" });
     }
+
+    console.log(`Processing ${data.length} records...`);
+
+    // Extract all unique IDs for batch lookup
+    const tlmIds = [...new Set(data.map((row) => row.TLMID).filter(Boolean))];
+    const slmIds = [...new Set(data.map((row) => row.SLMID).filter(Boolean))];
+    const flmIds = [...new Set(data.map((row) => row.FLMID).filter(Boolean))];
+    const mrIds = [...new Set(data.map((row) => row.MRID).filter(Boolean))];
+
+    // Batch fetch all existing records
+    const [existingTlms, existingSlms, existingFlms, existingMrs] =
+      await Promise.all([
+        Tlm.findAll({ where: { TLMEmpID: { [Op.in]: tlmIds } }, transaction }),
+        Slm.findAll({ where: { SLMEmpID: { [Op.in]: slmIds } }, transaction }),
+        Flm.findAll({ where: { FLMEmpID: { [Op.in]: flmIds } }, transaction }),
+        Mr.findAll({ where: { MRID: { [Op.in]: mrIds } }, transaction }),
+      ]);
+
+    // Create lookup maps for O(1) access
+    const tlmMap = new Map(existingTlms.map((t) => [t.TLMEmpID, t]));
+    const slmMap = new Map(existingSlms.map((s) => [s.SLMEmpID, s]));
+    const flmMap = new Map(existingFlms.map((f) => [f.FLMEmpID, f]));
+    const mrMap = new Map(existingMrs.map((m) => [m.MRID, m]));
+
+    // Batch hash all passwords in parallel
+    const passwordHashes = await Promise.all(
+      data.flatMap((row) => [
+        safeHashPassword(row.TLMPASSWORD),
+        safeHashPassword(row.SLMPASSWORD),
+        safeHashPassword(row.FLMPASSWORD),
+        safeHashPassword(row.MRPASSWORD),
+      ])
+    );
+
+    // Reconstruct password hashes per row
+    let hashIndex = 0;
+    data.forEach((row) => {
+      row._hashedTLMPassword = passwordHashes[hashIndex++];
+      row._hashedSLMPassword = passwordHashes[hashIndex++];
+      row._hashedFLMPassword = passwordHashes[hashIndex++];
+      row._hashedMRPassword = passwordHashes[hashIndex++];
+    });
+
+    // Prepare bulk data arrays (using Maps to prevent duplicates)
+    const tlmToCreateMap = new Map(); // Key: TLMEmpID
+    const tlmToUpdateMap = new Map(); // Key: TLMEmpID
+    const slmToCreateMap = new Map(); // Key: SLMEmpID
+    const slmToUpdateMap = new Map(); // Key: SLMEmpID
+    const flmToCreateMap = new Map(); // Key: FLMEmpID
+    const flmToUpdateMap = new Map(); // Key: FLMEmpID
+    const mrToCreateMap = new Map(); // Key: MRID
+    const mrToUpdateMap = new Map(); // Key: MRID
+
+    // Association maps (for bulk insert into join tables)
+    const adminTlmAssociations = [];
+    const tlmSlmAssociations = [];
+    const slmFlmAssociations = [];
+    const flmMrAssociations = [];
+
+    // Process all rows and prepare bulk operations (deduplicate by ID)
+    for (const row of data) {
+      // Skip rows with missing required IDs
+      if (!row.TLMID || !row.SLMID || !row.FLMID || !row.MRID) {
+        console.warn(`Skipping row with missing IDs:`, row);
+        continue;
+      }
+
+      // TLM - only add if not already processed
+      if (!tlmToCreateMap.has(row.TLMID) && !tlmToUpdateMap.has(row.TLMID)) {
+        const existingTlm = tlmMap.get(row.TLMID);
+        if (existingTlm) {
+          tlmToUpdateMap.set(row.TLMID, {
+            id: existingTlm.id,
+            TLMEmpID: row.TLMID,
+            TLMName: row.TLMNAME,
+            Password: row._hashedTLMPassword,
+            HQ: row.TLMHQ,
+            ZONE: row.TLMZONE,
+          });
+        } else {
+          tlmToCreateMap.set(row.TLMID, {
+            TLMEmpID: row.TLMID,
+            TLMName: row.TLMNAME,
+            Password: row._hashedTLMPassword,
+            HQ: row.TLMHQ,
+            ZONE: row.TLMZONE,
+          });
+        }
+        adminTlmAssociations.push({ adminId: admin.AdminId, tlmId: row.TLMID });
+      }
+
+      // SLM - only add if not already processed
+      if (!slmToCreateMap.has(row.SLMID) && !slmToUpdateMap.has(row.SLMID)) {
+        const existingSlm = slmMap.get(row.SLMID);
+        if (existingSlm) {
+          slmToUpdateMap.set(row.SLMID, {
+            id: existingSlm.id,
+            SLMEmpID: row.SLMID,
+            SLMName: row.SLMNAME,
+            Password: row._hashedSLMPassword,
+            HQ: row.SLMHQ,
+            REGION: row.SLMREGION,
+            ZONE: row.SLMZONE,
+            tlmId: row.TLMID,
+          });
+        } else {
+          slmToCreateMap.set(row.SLMID, {
+            SLMEmpID: row.SLMID,
+            SLMName: row.SLMNAME,
+            Password: row._hashedSLMPassword,
+            HQ: row.SLMHQ,
+            REGION: row.SLMREGION,
+            ZONE: row.SLMZONE,
+            tlmId: row.TLMID,
+          });
+        }
+      }
+
+      // FLM - only add if not already processed
+      if (!flmToCreateMap.has(row.FLMID) && !flmToUpdateMap.has(row.FLMID)) {
+        const existingFlm = flmMap.get(row.FLMID);
+        if (existingFlm) {
+          flmToUpdateMap.set(row.FLMID, {
+            id: existingFlm.id,
+            FLMEmpID: row.FLMID,
+            BDMName: row.FLMNAME,
+            Password: row._hashedFLMPassword,
+            HQ: row.FLMHQ,
+            REGION: row.FLMREGION,
+            ZONE: row.FLMZONE,
+            slmId: row.SLMID,
+          });
+        } else {
+          flmToCreateMap.set(row.FLMID, {
+            FLMEmpID: row.FLMID,
+            BDMName: row.FLMNAME,
+            Password: row._hashedFLMPassword,
+            HQ: row.FLMHQ,
+            REGION: row.FLMREGION,
+            ZONE: row.FLMZONE,
+            slmId: row.SLMID,
+          });
+        }
+      }
+
+      // MR - only add if not already processed
+      if (!mrToCreateMap.has(row.MRID) && !mrToUpdateMap.has(row.MRID)) {
+        const cleanDOJ = excelDateToJSDate(row.MRDOJ);
+        const existingMr = mrMap.get(row.MRID);
+        if (existingMr) {
+          mrToUpdateMap.set(row.MRID, {
+            id: existingMr.id,
+            MRID: row.MRID,
+            USERNAME: row.MRNAME,
+            EMAIL: row.MREMAIL,
+            PASSWORD: row._hashedMRPassword,
+            ROLE: row.MRROLE,
+            HQ: row.MRHQ,
+            REGION: row.MRREGION,
+            ZONE: row.MRZONE,
+            BUSINESSUNIT: row.MRBUSSINESSUNIT,
+            DOJ: cleanDOJ,
+            flmId: row.FLMID,
+          });
+        } else {
+          mrToCreateMap.set(row.MRID, {
+            MRID: row.MRID,
+            USERNAME: row.MRNAME,
+            EMAIL: row.MREMAIL,
+            PASSWORD: row._hashedMRPassword,
+            ROLE: row.MRROLE,
+            HQ: row.MRHQ,
+            REGION: row.MRREGION,
+            ZONE: row.MRZONE,
+            BUSINESSUNIT: row.MRBUSSINESSUNIT,
+            DOJ: cleanDOJ,
+            flmId: row.FLMID,
+          });
+        }
+      }
+
+      // Prepare association data (using business keys as per join table models)
+      // These can have duplicates (same TLM can have multiple SLMs, etc.)
+      tlmSlmAssociations.push({ tlmId: row.TLMID, slmId: row.SLMID });
+      slmFlmAssociations.push({ slmId: row.SLMID, flmId: row.FLMID });
+      flmMrAssociations.push({ FLMEmpID: row.FLMID, MRID: row.MRID });
+    }
+
+    // Convert Maps to Arrays for bulk operations
+    const tlmToCreate = Array.from(tlmToCreateMap.values());
+    const tlmToUpdate = Array.from(tlmToUpdateMap.values());
+    const slmToCreate = Array.from(slmToCreateMap.values());
+    const slmToUpdate = Array.from(slmToUpdateMap.values());
+    const flmToCreate = Array.from(flmToCreateMap.values());
+    const flmToUpdate = Array.from(flmToUpdateMap.values());
+    const mrToCreate = Array.from(mrToCreateMap.values());
+    const mrToUpdate = Array.from(mrToUpdateMap.values());
+
+    // Execute bulk operations in parallel where possible
+    console.log(
+      `Creating ${tlmToCreate.length} TLMs, updating ${tlmToUpdate.length}...`
+    );
+    const [createdTlms] = await Promise.all([
+      tlmToCreate.length > 0
+        ? Tlm.bulkCreate(tlmToCreate, { transaction, returning: true })
+        : Promise.resolve([]),
+      tlmToUpdate.length > 0
+        ? Promise.all(
+            tlmToUpdate.map((tlm) =>
+              Tlm.update(
+                {
+                  TLMName: tlm.TLMName,
+                  Password: tlm.Password,
+                  HQ: tlm.HQ,
+                  ZONE: tlm.ZONE,
+                },
+                { where: { id: tlm.id }, transaction }
+              )
+            )
+          )
+        : Promise.resolve([]),
+    ]);
+
+    // Update TLM map with newly created TLMs
+    createdTlms.forEach((tlm) => tlmMap.set(tlm.TLMEmpID, tlm));
+
+    console.log(
+      `Creating ${slmToCreate.length} SLMs, updating ${slmToUpdate.length}...`
+    );
+    const [createdSlms] = await Promise.all([
+      slmToCreate.length > 0
+        ? Slm.bulkCreate(slmToCreate, { transaction, returning: true })
+        : Promise.resolve([]),
+      slmToUpdate.length > 0
+        ? Promise.all(
+            slmToUpdate.map((slm) =>
+              Slm.update(
+                {
+                  SLMName: slm.SLMName,
+                  Password: slm.Password,
+                  HQ: slm.HQ,
+                  REGION: slm.REGION,
+                  ZONE: slm.ZONE,
+                  tlmId: slm.tlmId,
+                },
+                { where: { id: slm.id }, transaction }
+              )
+            )
+          )
+        : Promise.resolve([]),
+    ]);
+
+    // Update SLM map
+    createdSlms.forEach((slm) => slmMap.set(slm.SLMEmpID, slm));
+
+    console.log(
+      `Creating ${flmToCreate.length} FLMs, updating ${flmToUpdate.length}...`
+    );
+    const [createdFlms] = await Promise.all([
+      flmToCreate.length > 0
+        ? Flm.bulkCreate(flmToCreate, { transaction, returning: true })
+        : Promise.resolve([]),
+      flmToUpdate.length > 0
+        ? Promise.all(
+            flmToUpdate.map((flm) =>
+              Flm.update(
+                {
+                  BDMName: flm.BDMName,
+                  Password: flm.Password,
+                  HQ: flm.HQ,
+                  REGION: flm.REGION,
+                  ZONE: flm.ZONE,
+                  slmId: flm.slmId,
+                },
+                { where: { id: flm.id }, transaction }
+              )
+            )
+          )
+        : Promise.resolve([]),
+    ]);
+
+    // Update FLM map
+    createdFlms.forEach((flm) => flmMap.set(flm.FLMEmpID, flm));
+
+    console.log(
+      `Creating ${mrToCreate.length} MRs, updating ${mrToUpdate.length}...`
+    );
+    const [createdMrs] = await Promise.all([
+      mrToCreate.length > 0
+        ? Mr.bulkCreate(mrToCreate, { transaction, returning: true })
+        : Promise.resolve([]),
+      mrToUpdate.length > 0
+        ? Promise.all(
+            mrToUpdate.map((mr) =>
+              Mr.update(
+                {
+                  USERNAME: mr.USERNAME,
+                  EMAIL: mr.EMAIL,
+                  PASSWORD: mr.PASSWORD,
+                  ROLE: mr.ROLE,
+                  HQ: mr.HQ,
+                  REGION: mr.REGION,
+                  ZONE: mr.ZONE,
+                  BUSINESSUNIT: mr.BUSINESSUNIT,
+                  DOJ: mr.DOJ,
+                  flmId: mr.flmId,
+                },
+                { where: { id: mr.id }, transaction }
+              )
+            )
+          )
+        : Promise.resolve([]),
+    ]);
+
+    // Handle associations - bulk insert into join tables
+    // Note: These operations depend on the models and their associations
+    // If associations use join tables, we need to bulk insert there
+
+    // For Admin-TLM associations (if using join table)
+    if (adminTlmAssociations.length > 0 && AdminTlm) {
+      // Remove duplicates
+      const uniqueAdminTlm = Array.from(
+        new Map(
+          adminTlmAssociations.map((a) => [`${a.adminId}-${a.tlmId}`, a])
+        ).values()
+      );
+      await AdminTlm.bulkCreate(uniqueAdminTlm, {
+        transaction,
+        ignoreDuplicates: true,
+        fields: ["adminId", "tlmId"], // Explicitly specify fields (no id)
+      });
+    }
+
+    // For TLM-SLM associations
+    if (tlmSlmAssociations.length > 0 && TlmSlm) {
+      const uniqueTlmSlm = Array.from(
+        new Map(
+          tlmSlmAssociations.map((a) => [`${a.tlmId}-${a.slmId}`, a])
+        ).values()
+      );
+      await TlmSlm.bulkCreate(uniqueTlmSlm, {
+        transaction,
+        ignoreDuplicates: true,
+        fields: ["tlmId", "slmId"], // Explicitly specify fields (no id)
+      });
+    }
+
+    // For SLM-FLM associations
+    if (slmFlmAssociations.length > 0 && SlmFlm) {
+      const uniqueSlmFlm = Array.from(
+        new Map(
+          slmFlmAssociations.map((a) => [`${a.slmId}-${a.flmId}`, a])
+        ).values()
+      );
+      await SlmFlm.bulkCreate(uniqueSlmFlm, {
+        transaction,
+        ignoreDuplicates: true,
+        fields: ["slmId", "flmId"], // Explicitly specify fields (no id)
+      });
+    }
+
+    // For FLM-MR associations
+    if (flmMrAssociations.length > 0 && FlmMr) {
+      const uniqueFlmMr = Array.from(
+        new Map(
+          flmMrAssociations.map((a) => [`${a.FLMEmpID}-${a.MRID}`, a])
+        ).values()
+      );
+      await FlmMr.bulkCreate(uniqueFlmMr, {
+        transaction,
+        ignoreDuplicates: true,
+        fields: ["FLMEmpID", "MRID"], // Explicitly specify fields (no id)
+      });
+    }
+
+    // Commit transaction
+    await transaction.commit();
+
+    console.log(`Successfully processed ${data.length} records`);
 
     return res.status(200).json({
       message: "Data uploaded successfully",
       success: true,
+      stats: {
+        total: data.length,
+        tlmCreated: tlmToCreate.length,
+        tlmUpdated: tlmToUpdate.length,
+        slmCreated: slmToCreate.length,
+        slmUpdated: slmToUpdate.length,
+        flmCreated: flmToCreate.length,
+        flmUpdated: flmToUpdate.length,
+        mrCreated: mrToCreate.length,
+        mrUpdated: mrToUpdate.length,
+      },
     });
   } catch (error) {
-    console.error(error);
-    res.status(500).json({
+    await transaction.rollback();
+    console.error("Excel upload error:", error);
+    return res.status(500).json({
       error: "Internal Server Error",
       err: error.message,
     });
   }
 };
+
+// working but too slow
+// const handleExcelSheetUpload = async (req, res) => {
+//   try {
+//     const adminId = req.params.id;
+
+//     const admin = await Admin.findOne({ where: { AdminId: adminId } });
+//     if (!admin) {
+//       return res.status(400).json({ msg: "Admin Not Found" });
+//     }
+
+//     const workbook = xlsx.readFile(req.file.path);
+//     const sheet = workbook.SheetNames[0];
+//     const data = xlsx.utils.sheet_to_json(workbook.Sheets[sheet]);
+
+//     for (const row of data) {
+//       // console.log("SheetDataExcel :", row);
+
+//       // TLM
+
+//       const hashedTLMPassword = await safeHashPassword(row.TLMPASSWORD);
+
+//       let tlm = await Tlm.findOne({ where: { TLMEmpID: row.TLMID } });
+//       if (tlm) {
+//         await tlm.update({
+//           TLMName: row.TLMNAME,
+//           Password: hashedTLMPassword,
+//           HQ: row.TLMHQ,
+//           ZONE: row.TLMZONE,
+//         });
+//       } else {
+//         tlm = await Tlm.create({
+//           TLMEmpID: row.TLMID,
+//           TLMName: row.TLMNAME,
+//           Password: hashedTLMPassword,
+//           HQ: row.TLMHQ,
+//           ZONE: row.TLMZONE,
+//           adminId: admin.id,
+//         });
+//       }
+
+//       await admin.addTlm(tlm);
+
+//       // SLM
+//       const hashedSLMPassword = await safeHashPassword(row.SLMPASSWORD);
+
+//       let slm = await Slm.findOne({ where: { SLMEmpID: row.SLMID } });
+//       if (slm) {
+//         await slm.update({
+//           SLMName: row.SLMNAME,
+//           Password: hashedSLMPassword,
+//           HQ: row.SLMHQ,
+//           REGION: row.SLMREGION,
+//           ZONE: row.SLMZONE,
+//         });
+//       } else {
+//         slm = await Slm.create({
+//           SLMEmpID: row.SLMID,
+//           SLMName: row.SLMNAME,
+//           Password: hashedSLMPassword,
+//           HQ: row.SLMHQ,
+//           REGION: row.SLMREGION,
+//           ZONE: row.SLMZONE,
+//           tlmId: tlm.TLMEmpID,
+//         });
+//       }
+//       // 2025-07-09: Changed from 'tlm.addSlm(slm)' to 'tlm.addSlmsMany(slm)' to ensure the TlmSlm join table is populated.
+//       // This uses the correct belongsToMany association alias ('slmsMany') as per Sequelize conventions.
+//       // This is critical for reporting and hierarchy features that depend on the TLM-SLM relationship.
+//       await tlm.addSlmsMany(slm);
+
+//       // FLM
+//       const hashedFLMPassword = await safeHashPassword(row.FLMPASSWORD);
+
+//       let flm = await Flm.findOne({ where: { FLMEmpID: row.FLMID } });
+//       if (flm) {
+//         await flm.update({
+//           BDMName: row.FLMNAME,
+//           Password: hashedFLMPassword,
+//           HQ: row.FLMHQ,
+//           REGION: row.FLMREGION,
+//           ZONE: row.FLMZONE,
+//         });
+//       } else {
+//         flm = await Flm.create({
+//           FLMEmpID: row.FLMID,
+//           BDMName: row.FLMNAME,
+//           Password: hashedFLMPassword,
+//           HQ: row.FLMHQ,
+//           REGION: row.FLMREGION,
+//           ZONE: row.FLMZONE,
+//           slmId: slm.SLMEmpID,
+//         });
+//       }
+//       await slm.addFlm(flm);
+
+//       // MR
+//       const hashedMRPassword = await safeHashPassword(row.MRPASSWORD);
+//       let mr = await Mr.findOne({ where: { MRID: row.MRID } });
+
+//       const cleanDOJ = excelDateToJSDate(row.MRDOJ); // Proper date conversion
+
+//       if (mr) {
+//         await mr.update({
+//           USERNAME: row.MRNAME,
+//           EMAIL: row.MREMAIL,
+//           PASSWORD: hashedMRPassword,
+//           ROLE: row.MRROLE,
+//           HQ: row.MRHQ,
+//           REGION: row.MRREGION,
+//           ZONE: row.MRZONE,
+//           BUSINESSUNIT: row.MRBUSSINESSUNIT,
+//           DOJ: cleanDOJ,
+//         });
+//       } else {
+//         mr = await Mr.create({
+//           MRID: row.MRID,
+//           USERNAME: row.MRNAME,
+//           EMAIL: row.MREMAIL,
+//           PASSWORD: hashedMRPassword,
+//           ROLE: row.MRROLE,
+//           HQ: row.MRHQ,
+//           REGION: row.MRREGION,
+//           ZONE: row.MRZONE,
+//           BUSINESSUNIT: row.MRBUSSINESSUNIT,
+//           DOJ: cleanDOJ,
+//           flmId: flm.FLMEmpID,
+//         });
+//       }
+//       await flm.addMr(mr);
+//     }
+
+//     return res.status(200).json({
+//       message: "Data uploaded successfully",
+//       success: true,
+//     });
+//   } catch (error) {
+//     console.error(error);
+//     res.status(500).json({
+//       error: "Internal Server Error",
+//       err: error.message,
+//     });
+//   }
+// };
 
 const handleMrData = async (req, res) => {
   try {
@@ -3325,11 +3875,9 @@ const handlePromotion = async (req, res, adminId) => {
         { transaction: t }
       );
     });
-    return res
-      .status(200)
-      .json({
-        message: `TLM ${userId} promoted sussefully and position vacated.`,
-      });
+    return res.status(200).json({
+      message: `TLM ${userId} promoted sussefully and position vacated.`,
+    });
   }
 
   try {
@@ -4137,11 +4685,9 @@ const getVacantUserDetailsById = async (req, res) => {
       if (user.Admins) delete user.Admins;
       return res.status(200).json({ role: roleLabel, data: user, hierarchy });
     } else {
-      return res
-        .status(404)
-        .json({
-          error: "Vacant user not found with the selected role, HQ, and ID",
-        });
+      return res.status(404).json({
+        error: "Vacant user not found with the selected role, HQ, and ID",
+      });
     }
   } catch (error) {
     console.error("error fetching vacant user details by id", error);
@@ -4461,6 +5007,7 @@ const downloadLogsExcel = async (req, res) => {
 module.exports = {
   handleAdminCreation,
   handleAdminLogin,
+  handleAdminLogout,
   handleAdminGet,
   handleUpdateAdmin,
   excelDateToJSDate,

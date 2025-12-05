@@ -7,6 +7,9 @@ const moment = require('moment');
 
 const { Flm, Mr, LoginLogMr, Doctor, QuizCategory, QuizReportData, Admin , Tlm, Slm, FlmMr, PlayedDoctorQuestion} = require("../models");
 
+const bcrypt = require("bcrypt");
+const SALT_ROUNDS = 10;
+
 
 const createMr = async (req, res) => {
     try {
@@ -35,11 +38,13 @@ const createMr = async (req, res) => {
         return res.status(400).json({ message: "MR with same email found in database..!!", success: false });
       }
   
-      
+      // 🔥 Hash password before storing
+    const hashedPassword = await bcrypt.hash(PASSWORD, SALT_ROUNDS);
+    
       const newMr = await Mr.create({
         USERNAME,
         MRID,
-        PASSWORD,
+        PASSWORD:hashedPassword,
         EMAIL,
         ROLE,
         HQ,
@@ -58,8 +63,11 @@ const createMr = async (req, res) => {
   
       
       await flm.addMr(newMr); 
+
+        const mrObj = newMr.toJSON();
+    delete mrObj.PASSWORD;
   
-      return res.status(200).json({msg:"MR created successfully",newMr});
+      return res.status(200).json({msg:"MR created successfully",newMr:mrObj});
   
     } catch (error) {
       return res.status(500).json({
@@ -83,10 +91,12 @@ const loginMr = async (req, res) => {
       if (!mr) {
         return res.status(400).json({ message: "MR Not Found", success: false });
       }
-  
-      if (mr.PASSWORD !== PASSWORD) {
-        return res.status(402).json({ message: "Incorrect credentials..!!", success: false });
-      }
+  // console.log("PASSWORDDD",PASSWORD)
+  // console.log("PASSWORDDD",mr.PASSWORD)
+       const isValid = await bcrypt.compare(PASSWORD, mr.PASSWORD);
+    if (!isValid) {
+      return res.status(402).json({ message: "Incorrect credentials..!!", success: false });
+    }
   
      
       await LoginLogMr.create({
@@ -94,12 +104,16 @@ const loginMr = async (req, res) => {
         timestamp: new Date(),
       });
   
-      return res.status(200).json({
-        success: true,
-        mrId: mr.id, 
-        MRID,
-        mrName: mr.USERNAME, 
-      });
+        const mrObj = mr.toJSON();
+    delete mrObj.PASSWORD;
+
+    return res.status(200).json({
+      success: true,
+      mrId: mr.id,
+      MRID,
+      mrName: mr.USERNAME,
+      mr: mrObj,
+    });
   
     } catch (error) {
       return res.status(500).json({

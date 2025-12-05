@@ -1,6 +1,10 @@
 const {Admin, AdminTlm, Flm,Slm,Tlm,LoginLog,LoginLogMr,LoginLogFlm, LoginLogSlm, Doctor, Mr, QuizCategory, QuestionMatrix, CategoryMatrix, QuizReportData} = require('../models')
 const moment = require("moment");
 
+const bcrypt = require("bcrypt");
+const SALT_ROUNDS = 10;
+
+
 const tlmRegister = async (req, res) => {
     try {
       const { ID, NAME, PASSWORD, HQ, ZONE } = req.body;
@@ -25,22 +29,26 @@ const tlmRegister = async (req, res) => {
         });
       }
   
-      const newTlm = await Tlm.create({
-        TLMEmpID: ID,
-        TLMName: NAME,
-        Password: PASSWORD,
-        HQ,
-        ZONE,
-      });
-  
-      
-      await admin.addTlm(newTlm); 
-  
-      return res.status(201).json({
-        msg: "Tlm created successfully",
-        success: true,
-        tlm: newTlm,
-      });
+     const hashedPassword = await bcrypt.hash(PASSWORD, SALT_ROUNDS);
+
+    const newTlm = await Tlm.create({
+      TLMEmpID: ID,
+      TLMName: NAME,
+      Password: hashedPassword,
+      HQ,
+      ZONE,
+    });
+
+    await admin.addTlm(newTlm); 
+
+    const tlmObj = newTlm.toJSON();
+    delete tlmObj.Password;
+
+    return res.status(201).json({
+      msg: "Tlm created successfully",
+      success: true,
+      tlm: tlmObj,
+    });
     } catch (error) {
       // console.log("Error in Tlm Create:", error.message);
       return res.status(500).json({
@@ -63,33 +71,33 @@ try {
     });
     }
 
-    if (PASSWORD === tlm.Password) {
-  
+ const isValid = await bcrypt.compare(PASSWORD, tlm.Password);
+
+    if (!isValid) {
+      return res.status(400).json({
+        msg: "Password is not correct",
+        success: false,
+      });
+    }
+
     const previousLogsCount = await LoginLog.count({
-        where: { tlmEmpID: tlm.TLMEmpID },
+      where: { tlmEmpID: tlm.TLMEmpID },
     });
 
     await LoginLog.create({
-        tlmEmpID: tlm.TLMEmpID,
-        cnt: previousLogsCount + 1,
-        timestamp: new Date(),
+      tlmEmpID: tlm.TLMEmpID,
+      cnt: previousLogsCount + 1,
+      timestamp: new Date(),
     });
 
-    
     const tlmResponse = tlm.toJSON();
     delete tlmResponse.Password;
 
     return res.status(200).json({
-        msg: "Login Done",
-        success: true,
-        tlm: tlmResponse,
+      msg: "Login Done",
+      success: true,
+      tlm: tlmResponse,
     });
-    } else {
-    return res.status(400).json({
-        msg: "Password is not correct",
-        success: false,
-    });
-    }
 } catch (error) {
     console.error("Error in loginTlm:", error.message);
     return res.status(500).json({

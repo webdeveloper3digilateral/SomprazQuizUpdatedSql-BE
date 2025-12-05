@@ -4,6 +4,10 @@ const { Sequelize } = require('sequelize');
 const moment = require('moment');
 const doctor = require('../models/doctor');
 
+const bcrypt = require("bcrypt");
+const SALT_ROUNDS = 10;
+
+
 const slmRegister = async (req, res) => {
   try {
     const { ID, NAME, PASSWORD, HQ, ZONE, REGION } = req.body;
@@ -27,20 +31,25 @@ const slmRegister = async (req, res) => {
       });
     }
 
+     const hashedPassword = await bcrypt.hash(PASSWORD, SALT_ROUNDS);
+
     const newSlm = await Slm.create({
       SLMEmpID: ID,
       SLMName: NAME,
-      Password: PASSWORD,
+      Password: hashedPassword,
       HQ,
       ZONE,
       REGION,
       tlmId: Id
     });
 
+    const slmObj = newSlm.toJSON();
+    delete slmObj.Password;
+
     return res.status(201).json({
       msg: "Slm created successfully",
       success: true,
-      Slm: newSlm,
+      Slm: slmObj,
     });
   } catch (error) {
     // console.log("Error in SLM create:", error.message);
@@ -64,29 +73,31 @@ const slmLogin = async (req, res) => {
       });
     }
 
-    if (PASSWORD === slm.Password) {
-      const logCount = await LoginLogSlm.count({ where: { slmEmpID: ID } });
+      const isValid = await bcrypt.compare(PASSWORD, slm.Password);
 
-      await LoginLogSlm.create({
-        slmEmpID: ID,
-        timestamp: new Date(),
-        cnt: logCount + 1,
-      });
-
-      const slmData = { ...slm.toJSON() };
-      delete slmData.Password;
-
-      return res.status(200).json({
-        msg: "Login Done",
-        success: true,
-        slm: slmData,
-      });
-    } else {
+    if (!isValid) {
       return res.status(400).json({
         msg: "Password is not correct",
         success: false,
       });
     }
+
+    const logCount = await LoginLogSlm.count({ where: { slmEmpID: ID } });
+
+    await LoginLogSlm.create({
+      slmEmpID: ID,
+      timestamp: new Date(),
+      cnt: logCount + 1,
+    });
+
+    const slmData = slm.toJSON();
+    delete slmData.Password;
+
+    return res.status(200).json({
+      msg: "Login Done",
+      success: true,
+      slm: slmData,
+    });
   } catch (error) {
     const errMsg = error.message;
     // console.log("Error in slm login:", errMsg);
