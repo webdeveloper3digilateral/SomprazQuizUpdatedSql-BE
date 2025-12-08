@@ -2,9 +2,6 @@ const { createLogger, transports, format, log } = require("winston");
 // const winstonMongoDB = require('winston-mongodb');
 
 
-// //Mongodb connection url...
-// const MONGO_URL = "mongodb+srv://root:root@cluster0.zg1vo.mongodb.net/SomprazQuizFinal?retryWrites=true&w=majority&appName=Cluster0"
-
 
 // Define custom logging levels...
 const customLevels = {
